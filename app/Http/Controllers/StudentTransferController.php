@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Enums\TransferReason;
+use App\Http\Requests\StudentTransferBookSlotRequest;
+use App\Http\Requests\StudentTransferFreeSlotsRequest;
 use App\Http\Requests\StudentTransferPreviewRequest;
 use App\Http\Requests\StudentTransferRequest;
 use App\Http\Requests\StudentTransferSearchRequest;
+use App\Models\CalendarItem;
 use App\Models\Instructor;
 use App\Models\Lesson;
 use App\Models\Order;
@@ -15,6 +18,7 @@ use App\Models\Student;
 use App\Services\StudentTransferService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Carbon;
 use Inertia\Inertia;
 use Inertia\Response;
 use RuntimeException;
@@ -106,6 +110,45 @@ class StudentTransferController extends Controller
                 'lessons_count' => $order->lessons_count,
                 'payment_mode' => $order->payment_mode?->value,
             ])->values(),
+        ]);
+    }
+
+    /**
+     * The instructor's free 2-hour slots for the next 4 weeks, and the pupil's
+     * unscheduled lessons that can be booked into them (none before the move).
+     */
+    public function freeSlots(StudentTransferFreeSlotsRequest $request): JsonResponse
+    {
+        $instructor = Instructor::findOrFail($request->validated('instructor_id'));
+        $student = $request->validated('student_id') ? Student::find($request->validated('student_id')) : null;
+
+        $result = $this->studentTransferService->getFreeSlotsForTransfer($instructor, $student);
+
+        return response()->json([
+            'instructor' => ['id' => $instructor->id, 'name' => $instructor->name],
+            'slots' => $result['slots']->map(fn (CalendarItem $slot): array => [
+                'id' => $slot->id,
+                'date' => $slot->calendar->date->toDateString(),
+                'start_time' => Carbon::parse($slot->start_time)->format('H:i'),
+                'end_time' => Carbon::parse($slot->end_time)->format('H:i'),
+            ])->values(),
+            'lessons' => $result['lessons']->map(fn (Lesson $lesson): array => $this->lessonRow($lesson))->values(),
+        ]);
+    }
+
+    /**
+     * Book one of the pupil's unscheduled lessons into a free slot.
+     */
+    public function bookSlot(StudentTransferBookSlotRequest $request): JsonResponse
+    {
+        $lesson = $this->studentTransferService->bookUnscheduledLessonIntoSlot(
+            Lesson::findOrFail($request->validated('lesson_id')),
+            CalendarItem::findOrFail($request->validated('calendar_item_id')),
+            $request->user(),
+        );
+
+        return response()->json([
+            'message' => 'Booked for '.$lesson->date->format('D j M').', '.$lesson->start_time->format('H:i').'–'.$lesson->end_time->format('H:i').'. The pupil and instructor have been emailed.',
         ]);
     }
 

@@ -15,6 +15,7 @@ import TransferCheck, {
     type LessonDecision,
     type TransferPreview,
 } from '@/components/StudentTransfers/TransferCheck.vue'
+import TransferFreeSlots from '@/components/StudentTransfers/TransferFreeSlots.vue'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ArrowRightLeft, CheckCircle2, Loader2, X } from 'lucide-vue-next'
 
@@ -42,6 +43,12 @@ const selectedReason = ref<string>('')
 const notes = ref('')
 const submitting = ref(false)
 const lastTransferMessage = ref<string | null>(null)
+const movedPupil = ref<{
+    studentId: number
+    studentName: string
+    instructorId: number
+    instructorName: string
+} | null>(null)
 
 const preview = ref<TransferPreview | null>(null)
 const previewLoading = ref(false)
@@ -125,6 +132,12 @@ const handleSubmit = () => {
     if (!canSubmit.value) return
 
     submitting.value = true
+    const pupil = {
+        studentId: selectedStudent.value!.id,
+        studentName: selectedStudent.value!.name,
+        instructorId: selectedInstructor.value!.id,
+        instructorName: selectedInstructor.value!.name,
+    }
 
     router.post(
         '/student-transfers',
@@ -142,6 +155,7 @@ const handleSubmit = () => {
                 const message = flash.success ?? 'Transfer complete.'
                 toast.success(message)
                 lastTransferMessage.value = message
+                movedPupil.value = pupil
                 selectedStudent.value = null
                 selectedInstructor.value = null
                 selectedReason.value = ''
@@ -196,13 +210,29 @@ const breadcrumbs = [{ title: 'Transfer Student' }]
                 </div>
                 <button
                     type="button"
-                    @click="lastTransferMessage = null"
+                    @click="lastTransferMessage = null; movedPupil = null"
                     class="cursor-pointer rounded-md p-1 text-green-700 hover:bg-green-100 dark:text-green-300 dark:hover:bg-green-900/40"
                     aria-label="Dismiss"
                 >
                     <X class="h-4 w-4" />
                 </button>
             </div>
+
+            <Card v-if="movedPupil" class="max-w-2xl">
+                <CardContent class="flex flex-col gap-2 pt-6">
+                    <p class="text-sm text-muted-foreground">
+                        Book {{ movedPupil.studentName }}'s unscheduled lessons with
+                        {{ movedPupil.instructorName }}. The pupil and the instructor are
+                        emailed for each booking.
+                    </p>
+                    <TransferFreeSlots
+                        :instructor-id="movedPupil.instructorId"
+                        :instructor-name="movedPupil.instructorName"
+                        :student-id="movedPupil.studentId"
+                        :bookable="true"
+                    />
+                </CardContent>
+            </Card>
 
             <Card class="max-w-2xl">
                 <CardContent class="pt-6">
@@ -271,6 +301,18 @@ const breadcrumbs = [{ title: 'Transfer Student' }]
                                 :preview="preview"
                                 :decisions="lessonDecisions"
                                 @decide="decideLesson"
+                            />
+                        </div>
+
+                        <div
+                            v-if="selectedStudent && selectedInstructor"
+                            class="rounded-md border p-4"
+                        >
+                            <TransferFreeSlots
+                                :instructor-id="selectedInstructor.id"
+                                :instructor-name="selectedInstructor.name"
+                                :student-id="selectedStudent.id"
+                                :bookable="false"
                             />
                         </div>
 

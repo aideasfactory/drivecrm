@@ -525,6 +525,10 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
             ->name('student-transfers.search-instructors');
         Route::get('/student-transfers/preview', [StudentTransferController::class, 'preview'])
             ->name('student-transfers.preview');
+        Route::get('/student-transfers/free-slots', [StudentTransferController::class, 'freeSlots'])
+            ->name('student-transfers.free-slots');
+        Route::post('/student-transfers/book-slot', [StudentTransferController::class, 'bookSlot'])
+            ->name('student-transfers.book-slot');
         Route::post('/student-transfers', [StudentTransferController::class, 'store'])
             ->name('student-transfers.store');
     });

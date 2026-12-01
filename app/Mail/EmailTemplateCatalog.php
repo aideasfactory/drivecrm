@@ -433,6 +433,15 @@ final class EmailTemplateCatalog
                 'app_name' => 'Application name',
             ], 'New student assigned: {{student_name}}', 'Hello {{recipient_name}},', "A new student, **{{student_name}}**, has been assigned to you by an administrator.\n\nLog in to view their details and get in touch to arrange their first lesson.\n\n{{action_button}}", "Thanks,\nThe {{app_name}} Team", 'View student'),
 
+            self::entry(EmailTemplateKey::InstructorLessonBookedByOffice, 'Lesson booked by Head Office', $audience, 'Sent when Head Office books one of a learner\'s unscheduled lessons into the instructor\'s diary (Transfer Student → Book this slot).', [
+                'recipient_name' => 'Instructor first name',
+                'student_name' => 'Learner name',
+                'lesson_when' => 'Lesson date and time',
+                'package_name' => 'Package name',
+                'booked_by_name' => 'Staff member who booked it',
+                'app_name' => 'Application name',
+            ], 'New lesson booked: {{student_name}}, {{lesson_when}}', 'Hello {{recipient_name}},', "Head Office has booked **{{student_name}}** in with you for:\n\n**{{lesson_when}}**\n\nIt is now in your diary. This lesson is from {{student_name}}'s existing {{package_name}} booking, so they haven't been charged again.\n\nIf this time no longer works for you, please contact Head Office.", "Thanks,\nThe {{app_name}} Team", null),
+
             self::entry(EmailTemplateKey::InstructorStudentGained, 'Student transferred in', $audience, 'Sent to the destination instructor when a learner is transferred to them.', [
                 'recipient_name' => 'Instructor first name',
                 'student_name' => 'Learner name',
