@@ -172,7 +172,16 @@ const handleSend = () => {
         { message: replyText.value.trim() },
         {
             preserveScroll: true,
-            only: ['conversations', 'selectedUser', 'thread', 'flash', 'errors'],
+            only: [
+                'conversations',
+                'selectedUser',
+                'thread',
+                'senderCounts',
+                'inboxCount',
+                'archivedCount',
+                'flash',
+                'errors',
+            ],
             onSuccess: () => {
                 replyText.value = ''
                 toast.success('Reply sent')
@@ -281,20 +290,20 @@ const breadcrumbs = [{ title: 'Support Messages' }]
                         </button>
                     </div>
                     <div class="border-b p-2">
-                        <div class="grid grid-cols-3 gap-1 rounded-md border p-1">
+                        <div class="flex gap-1 rounded-md border p-1">
                             <Button
                                 v-for="option in senderOptions"
                                 :key="option.value"
                                 type="button"
                                 :variant="props.sender === option.value ? 'default' : 'ghost'"
                                 size="sm"
-                                class="cursor-pointer px-2"
+                                class="h-7 min-w-0 flex-auto shrink cursor-pointer gap-1 px-1.5 text-xs"
                                 @click="switchSender(option.value)"
                             >
-                                {{ option.label }}
-                                <Badge variant="secondary" class="ml-1 px-1.5">
+                                <span class="truncate">{{ option.label }}</span>
+                                <span class="tabular-nums opacity-70">
                                     {{ props.senderCounts[option.value] }}
-                                </Badge>
+                                </span>
                             </Button>
                         </div>
                     </div>

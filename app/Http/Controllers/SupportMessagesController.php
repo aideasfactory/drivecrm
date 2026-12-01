@@ -31,7 +31,7 @@ class SupportMessagesController extends Controller
 
         $annotated = $this->supportTicketService->getAnnotatedConversations();
 
-        $folder = $request->string('folder')->toString() === 'archived' ? 'archived' : 'inbox';
+        $folder = $request->input('folder') === 'archived' ? 'archived' : 'inbox';
         $sender = $this->resolveSenderFilter($request);
 
         $partitioned = $annotated->partition(fn (array $c): bool => $c['is_archived'] === false);
@@ -131,9 +131,9 @@ class SupportMessagesController extends Controller
 
     private function resolveSenderFilter(Request $request): string
     {
-        $sender = $request->string('sender')->toString();
+        $sender = $request->input('sender');
 
-        return in_array($sender, self::SENDER_FILTERS, true) ? $sender : 'all';
+        return is_string($sender) && in_array($sender, self::SENDER_FILTERS, true) ? $sender : 'all';
     }
 
     /**
