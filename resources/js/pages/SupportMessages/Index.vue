@@ -45,17 +45,37 @@ interface SelectedUser {
     role: string | null
 }
 
+type SenderFilter = 'all' | 'learners' | 'instructors'
+
 interface Props {
     conversations: ConversationEntry[]
     selectedUser: SelectedUser | null
     selectedIsArchived: boolean
     thread: ThreadMessage[] | null
     folder: 'inbox' | 'archived'
+    sender: SenderFilter
+    senderCounts: Record<SenderFilter, number>
     inboxCount: number
     archivedCount: number
 }
 
 const props = defineProps<Props>()
+
+const senderOptions: { value: SenderFilter; label: string }[] = [
+    { value: 'all', label: 'All' },
+    { value: 'learners', label: 'Learners' },
+    { value: 'instructors', label: 'Instructors' },
+]
+
+const emptyStateText = computed(() => {
+    const status = props.folder === 'archived' ? 'archived' : 'open'
+    if (props.sender === 'learners') return `No ${status} learner tickets.`
+    if (props.sender === 'instructors') return `No ${status} instructor tickets.`
+    return `No ${status} tickets.`
+})
+
+const senderQuery = (sender: SenderFilter = props.sender): { sender?: SenderFilter } =>
+    sender === 'all' ? {} : { sender }
 
 const replyText = ref('')
 const sending = ref(false)
@@ -76,7 +96,7 @@ const selectConversation = (userId: number) => {
     if (props.selectedUser?.id === userId) return
     router.get(
         supportMessagesIndex().url,
-        { user: userId, folder: props.folder },
+        { user: userId, folder: props.folder, ...senderQuery() },
         {
             preserveState: true,
             preserveScroll: true,
@@ -90,8 +110,21 @@ const switchFolder = (folder: 'inbox' | 'archived') => {
     if (props.folder === folder) return
     router.get(
         supportMessagesIndex().url,
-        { folder },
+        { folder, ...senderQuery() },
         { preserveScroll: true, replace: true },
+    )
+}
+
+const switchSender = (sender: SenderFilter) => {
+    if (props.sender === sender) return
+    router.get(
+        supportMessagesIndex().url,
+        {
+            folder: props.folder,
+            ...senderQuery(sender),
+            ...(props.selectedUser ? { user: props.selectedUser.id } : {}),
+        },
+        { preserveState: true, preserveScroll: true, replace: true },
     )
 }
 
@@ -100,7 +133,7 @@ const closeTicket = () => {
     updatingStatus.value = true
     router.post(
         supportMessagesArchive(props.selectedUser.id).url,
-        {},
+        senderQuery(),
         {
             preserveScroll: true,
             onSuccess: () => toast.success('Ticket closed'),
@@ -117,7 +150,7 @@ const reopenTicket = () => {
     updatingStatus.value = true
     router.post(
         supportMessagesReopen(props.selectedUser.id).url,
-        {},
+        senderQuery(),
         {
             preserveScroll: true,
             onSuccess: () => toast.success('Ticket reopened'),
@@ -247,6 +280,24 @@ const breadcrumbs = [{ title: 'Support Messages' }]
                             <Badge variant="secondary">{{ props.archivedCount }}</Badge>
                         </button>
                     </div>
+                    <div class="border-b p-2">
+                        <div class="grid grid-cols-3 gap-1 rounded-md border p-1">
+                            <Button
+                                v-for="option in senderOptions"
+                                :key="option.value"
+                                type="button"
+                                :variant="props.sender === option.value ? 'default' : 'ghost'"
+                                size="sm"
+                                class="cursor-pointer px-2"
+                                @click="switchSender(option.value)"
+                            >
+                                {{ option.label }}
+                                <Badge variant="secondary" class="ml-1 px-1.5">
+                                    {{ props.senderCounts[option.value] }}
+                                </Badge>
+                            </Button>
+                        </div>
+                    </div>
                     <div class="flex-1 overflow-y-auto">
                         <div
                             v-if="props.conversations.length === 0"
@@ -256,11 +307,7 @@ const breadcrumbs = [{ title: 'Support Messages' }]
                                 :is="props.folder === 'archived' ? Archive : Inbox"
                                 class="h-8 w-8 text-muted-foreground/40"
                             />
-                            {{
-                                props.folder === 'archived'
-                                    ? 'No archived tickets.'
-                                    : 'No open tickets.'
-                            }}
+                            {{ emptyStateText }}
                         </div>
                         <ul v-else class="divide-y">
                             <li
