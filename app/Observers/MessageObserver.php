@@ -38,9 +38,10 @@ class MessageObserver
     }
 
     /**
-     * Generic direct message: email + push to the recipient, and activity log
-     * entries for the instructor/student pair when the participants resolve to
-     * one (admin/support participants have neither profile, so no entries).
+     * Generic direct message: push to the recipient (plus email for support
+     * threads only), and activity log entries for the instructor/student pair
+     * when the participants resolve to one (admin/support participants have
+     * neither profile, so no entries).
      */
     protected function handleDirect(Message $message): void
     {
@@ -78,7 +79,7 @@ class MessageObserver
     }
 
     /**
-     * Broadcast fan-out row: same email + push as a direct message, but no
+     * Broadcast fan-out row: same push as a direct message, but no
      * per-row activity log — the broadcast caller writes a single summary
      * entry instead of one entry per recipient.
      */
@@ -90,14 +91,18 @@ class MessageObserver
     }
 
     /**
-     * Email + push for a generic message, addressed to the recipient user.
-     * Direct messages push immediately at high priority; broadcast fan-out
-     * stays on the scheduled queue so one send doesn't make an Expo call per
-     * recipient inside the request.
+     * Push (and, for support threads only, email) for a generic message,
+     * addressed to the recipient user. Instructor/learner direct and
+     * broadcast messages are push-only — the "new message" email is
+     * deliberately not sent for them. Direct messages push immediately at
+     * high priority; broadcast fan-out stays on the scheduled queue so one
+     * send doesn't make an Expo call per recipient inside the request.
      */
     protected function notifyRecipient(Message $message): void
     {
-        $message->recipient->notify(new NewMessageNotification($message, $message->sender));
+        if ($this->isSupportMessage($message)) {
+            $message->recipient->notify(new NewMessageNotification($message, $message->sender));
+        }
 
         $title = 'New message from '.($message->sender->name ?: 'Someone');
         $body = Str::limit($message->message, 140);
@@ -114,6 +119,15 @@ class MessageObserver
         }
 
         $this->pushNotificationService->sendNowIfHasToken($message->recipient, $title, $body, $data);
+    }
+
+    /**
+     * A support (head office) thread is any message where either side is an
+     * owner — the same rule the support inbox uses to build its threads.
+     */
+    protected function isSupportMessage(Message $message): bool
+    {
+        return $message->sender->isOwner() || $message->recipient->isOwner();
     }
 
     /**
