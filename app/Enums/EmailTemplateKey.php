@@ -36,6 +36,7 @@ enum EmailTemplateKey: string
     case InstructorStudentGained = 'instructor.student_gained';
     case InstructorStudentLost = 'instructor.student_lost';
     case InstructorLessonsBulkRescheduled = 'instructor.lessons_bulk_rescheduled';
+    case InstructorLessonBookedByOffice = 'instructor.lesson_booked_by_office';
     case InstructorLessonPaymentReceived = 'instructor.lesson_payment_received';
     case InstructorPaidInFullPaymentReceived = 'instructor.paid_in_full_payment_received';
     case InstructorLessonSignedOff = 'instructor.lesson_signed_off';
