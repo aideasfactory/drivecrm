@@ -133,7 +133,7 @@ function statusLabel(event: CalendarEvent): string {
     const status = event.status
 
     if (status === 'booked') return event.studentName ? `Booked - ${event.studentName}` : 'Booked'
-    if (status === 'draft') return event.studentName ? `Held - ${event.studentName}` : 'Held'
+    if (status === 'draft') return event.studentName ? `Awaiting payment - ${event.studentName}` : 'Awaiting payment'
     if (status === 'reserved') return 'Reserved'
     if (status === 'completed') return 'Completed'
 
