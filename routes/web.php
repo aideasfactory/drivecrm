@@ -379,6 +379,12 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
     Route::patch('/students/{student}/pickup-points/{pickupPoint}/default', [PupilController::class, 'setDefaultPickupPoint'])
         ->name('students.pickup-points.default');
 
+    // Student Progress Tracker (same data and save logic as the mobile app)
+    Route::get('/students/{student}/progress', [ProgressTrackerController::class, 'studentProgress'])
+        ->name('students.progress');
+    Route::post('/students/{student}/progress', [ProgressTrackerController::class, 'saveStudentProgress'])
+        ->name('students.progress.store');
+
     // Student Checklist
     Route::get('/students/{student}/checklist', [PupilController::class, 'checklist'])
         ->name('students.checklist');
