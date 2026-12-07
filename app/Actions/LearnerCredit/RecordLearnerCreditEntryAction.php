@@ -43,7 +43,7 @@ class RecordLearnerCreditEntryAction
             'lesson_id' => $lessonId,
             'actor_user_id' => $actor?->id,
             'actor_source' => $actorSource,
-            'reason' => $reason === null ? null : Str::limit($reason, 500, ''),
+            'reason' => $reason === null ? null : Str::substr($reason, 0, 500),
             'metadata' => $metadata,
         ]);
     }

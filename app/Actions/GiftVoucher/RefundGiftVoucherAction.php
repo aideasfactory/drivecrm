@@ -67,7 +67,7 @@ class RefundGiftVoucherAction
                     'remaining_pence' => 0,
                     'cancelled_at' => now(),
                     'cancelled_by_user_id' => $actor->id,
-                    'cancellation_reason' => Str::limit("Refunded: {$reason}", 500, ''),
+                    'cancellation_reason' => Str::substr("Refunded: {$reason}", 0, 500),
                 ] : []),
             ]);
 
