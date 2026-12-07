@@ -17,6 +17,10 @@
               <CardDescription class="text-lg">
                 We'll send confirmations and your resume link to this email.
               </CardDescription>
+              <p class="text-sm text-muted-foreground">
+                Buying for someone else?
+                <a :href="giftVoucherPage().url" class="font-medium text-primary underline">Give a gift voucher</a>
+              </p>
             </CardHeader>
 
             <CardContent>
@@ -252,6 +256,7 @@ import {
   Info,
   ArrowRight
 } from 'lucide-vue-next'
+import { show as giftVoucherPage } from '@/routes/gift-vouchers'
 import {
   focusFirstError,
   toE164Phone,

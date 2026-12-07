@@ -20,6 +20,7 @@ import {
     TooltipTrigger,
 } from '@/components/ui/tooltip'
 import DiscountCodesCard from '@/components/Instructors/Tabs/Student/DiscountCodesCard.vue'
+import LearnerCreditCard from '@/components/GiftVouchers/LearnerCreditCard.vue'
 import {
     Banknote,
     CreditCard,
@@ -356,6 +357,8 @@ onMounted(() => {
         </Card>
 
         <DiscountCodesCard :student-id="studentId" />
+
+        <LearnerCreditCard v-if="isOwner" :student-id="studentId" />
 
         <MarkPayoutPaidSheet v-model:open="markSheetOpen" :payout="payoutToMark" @marked="loadPayments" />
     </div>

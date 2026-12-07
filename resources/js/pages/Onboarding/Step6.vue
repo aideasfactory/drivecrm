@@ -59,6 +59,16 @@
                     <span>Total:</span>
                     <span>{{ form.payment_mode === 'weekly' ? weeklyTotal : upfrontTotal }}</span>
                   </div>
+                  <template v-if="voucherCreditPence > 0">
+                    <div class="flex justify-between text-green-600">
+                      <span>Gift voucher ({{ giftVoucher?.code }}):</span>
+                      <span class="font-medium">-{{ formatPence(voucherCreditPence) }}</span>
+                    </div>
+                    <div class="flex justify-between font-semibold">
+                      <span>Left to pay:</span>
+                      <span>{{ formatPence(amountLeftToPayPence) }}</span>
+                    </div>
+                  </template>
                   <p v-if="weeklyAvailable && form.payment_mode !== 'weekly'" class="text-xs text-muted-foreground">
                     Or {{ pricing?.weekly?.per_lesson || '0.00' }} per lesson if paid weekly (incl. fees)
                   </p>
@@ -141,6 +151,7 @@
                               <div class="text-sm text-muted-foreground">
                                 {{ staffBooking ? 'First week paid via emailed link' : 'Pay the first week now' }}, then {{ weeklyInvoiceLabel(Math.max((package?.lessons_count || 0) - 1, 0)) }} (incl. booking &amp; digital fees)
                               </div>
+                              <div v-if="!staffBooking" class="text-xs text-muted-foreground">Gift vouchers can be used when paying in full.</div>
                             </div>
                             <div class="shrink-0 text-right text-xl font-bold">
                               {{ package?.weekly_payment || '0.00' }}<span class="text-sm font-normal text-muted-foreground">/lesson</span>
@@ -295,6 +306,67 @@
                     </div>
                   </div>
 
+                  <!-- Gift voucher (GV-28): learner checkouts only, pay in full only -->
+                  <div v-if="!staffBooking">
+                    <h3 class="text-lg font-semibold mb-4">Gift voucher</h3>
+
+                    <div
+                      v-if="giftVoucher"
+                      class="flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div class="flex min-w-0 items-start gap-3">
+                        <Gift class="mt-0.5 h-5 w-5 shrink-0 text-green-600" />
+                        <div class="min-w-0">
+                          <p class="font-medium">Voucher {{ giftVoucher.code }} applied</p>
+                          <p class="text-sm text-muted-foreground">
+                            {{ giftVoucher.value }} goes towards this booking when you pay in full.
+                            <template v-if="form.payment_mode === 'weekly'">Choose Pay in full to use it.</template>
+                          </p>
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        class="w-full cursor-pointer sm:w-auto min-w-[110px]"
+                        :disabled="removingVoucher || form.processing"
+                        @click="removeGiftVoucher"
+                      >
+                        <Spinner v-if="removingVoucher" class="mr-2 h-4 w-4 animate-spin" />
+                        <X v-else class="mr-2 h-4 w-4" />
+                        Remove
+                      </Button>
+                    </div>
+
+                    <div v-else>
+                      <div class="flex flex-col gap-3 sm:flex-row">
+                        <Input
+                          v-model="voucherForm.voucher_code"
+                          type="text"
+                          placeholder="Enter 8-character voucher code"
+                          autocomplete="off"
+                          maxlength="12"
+                          class="uppercase sm:max-w-xs"
+                          :aria-invalid="!!voucherForm.errors.voucher_code"
+                          @keydown.enter.prevent="applyGiftVoucher"
+                        />
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          class="w-full cursor-pointer sm:w-auto min-w-[100px]"
+                          :disabled="voucherForm.processing || form.processing || !voucherForm.voucher_code.trim()"
+                          @click="applyGiftVoucher"
+                        >
+                          <Spinner v-if="voucherForm.processing" class="mr-2 h-4 w-4 animate-spin" />
+                          <Gift v-else class="mr-2 h-4 w-4" />
+                          Apply
+                        </Button>
+                      </div>
+                      <p v-if="voucherForm.errors.voucher_code" class="mt-2 text-sm text-destructive">
+                        {{ voucherForm.errors.voucher_code }}
+                      </p>
+                    </div>
+                  </div>
+
                   <!-- Secure Payment Info -->
                   <Alert>
                     <ShieldCheck class="h-4 w-4" />
@@ -303,6 +375,10 @@
                       <p v-if="staffBooking">
                         The student will receive a secure Stripe payment link by email. The lessons are
                         held and only confirmed once they pay.
+                      </p>
+                      <p v-else-if="voucherCreditPence > 0 && amountLeftToPayPence === 0">
+                        Your gift voucher covers the whole booking, so there's nothing to pay by card. Your lessons are
+                        confirmed straight away.
                       </p>
                       <p v-else>
                         You'll be redirected to Stripe's secure checkout page to pay
@@ -363,7 +439,8 @@ import TestPassGuaranteeInfo from '@/components/Shared/TestPassGuaranteeInfo.vue
 import { step5 } from '@/routes/onboarding'
 import { store } from '@/routes/onboarding/step6'
 import { apply as applyDiscountRoute, remove as removeDiscountRoute } from '@/routes/onboarding/step6/discount'
-import { ArrowLeft, BadgeCheck, Lock, Calendar, ShieldCheck, Tag, UserCog, X } from 'lucide-vue-next'
+import { apply as applyVoucherRoute, remove as removeVoucherRoute } from '@/routes/onboarding/step6/voucher'
+import { ArrowLeft, BadgeCheck, Gift, Lock, Calendar, ShieldCheck, Tag, UserCog, X } from 'lucide-vue-next'
 
 const props = defineProps({
   uuid: String,
@@ -384,6 +461,10 @@ const props = defineProps({
     default: null
   },
   staffBooking: {
+    type: [Object, null],
+    default: null
+  },
+  giftVoucher: {
     type: [Object, null],
     default: null
   },
@@ -428,6 +509,28 @@ function removeDiscountCode() {
   })
 }
 
+// Gift voucher typed at checkout. The server claims it and sets it aside
+// for this booking when the learner pays in full.
+const voucherForm = useForm({ voucher_code: '' })
+const removingVoucher = ref(false)
+
+function applyGiftVoucher() {
+  if (!voucherForm.voucher_code.trim() || voucherForm.processing) return
+
+  voucherForm.post(applyVoucherRoute({ uuid: uuid.value }).url, {
+    preserveScroll: true,
+    onSuccess: () => voucherForm.reset()
+  })
+}
+
+function removeGiftVoucher() {
+  router.delete(removeVoucherRoute({ uuid: uuid.value }).url, {
+    preserveScroll: true,
+    onStart: () => { removingVoucher.value = true },
+    onFinish: () => { removingVoucher.value = false }
+  })
+}
+
 const weeklyAvailable = computed(() => props.package?.allows_weekly_payment ?? false)
 
 // Mirrors TestPassGuarantee::resolve() — always charged on 5+ lesson packages,
@@ -465,6 +568,18 @@ const weeklyTotal = computed(() =>
   formatPence((props.pricing?.package_total_with_fees_pence ?? 0) + selectedGuarantee.value.charge_pence)
 )
 
+const upfrontTotalPence = computed(() =>
+  (props.pricing?.package_total_with_fees_pence ?? 0) + selectedGuarantee.value.charge_pence
+)
+
+const voucherCreditPence = computed(() =>
+  props.giftVoucher && !props.staffBooking && form.payment_mode === 'upfront'
+    ? Math.min(props.giftVoucher.value_pence ?? 0, upfrontTotalPence.value)
+    : 0
+)
+
+const amountLeftToPayPence = computed(() => upfrontTotalPence.value - voucherCreditPence.value)
+
 const weeklyFirstPayment = computed(() =>
   formatPence((props.pricing?.weekly_payment_pence ?? 0) + selectedGuarantee.value.charge_pence)
 )
@@ -477,6 +592,11 @@ const paymentButtonText = computed(() => {
   }
   if (props.staffBooking) {
     return `Book & Email Payment Link - ${upfrontTotal.value}`
+  }
+  if (voucherCreditPence.value > 0) {
+    return amountLeftToPayPence.value === 0
+      ? 'Confirm booking - paid by gift voucher'
+      : `Proceed to Payment - ${formatPence(amountLeftToPayPence.value)}`
   }
   return `Proceed to Payment - ${upfrontTotal.value}`
 })

@@ -4,7 +4,7 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
 
-        @php($isPublicBookingRoute = request()->routeIs('booking.*', 'onboarding.*', 'payment-link.*'))
+        @php($isPublicBookingRoute = request()->routeIs('booking.*', 'onboarding.*', 'payment-link.*', 'gift-vouchers.show', 'gift-vouchers.success'))
         @php($usercentricsId = $isPublicBookingRoute ? config('services.usercentrics.settings_id') : null)
         @php($gtmId = $isPublicBookingRoute ? config('services.gtm.container_id') : null)
 

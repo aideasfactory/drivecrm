@@ -142,6 +142,96 @@ class ReportController extends Controller
     }
 
     /**
+     * Gift voucher sales, claims, spend and outstanding credit (GV-25).
+     */
+    public function giftVouchers(Request $request): Response
+    {
+        [$from, $to] = $this->giftVoucherDateRange($request);
+
+        return Inertia::render('Reports/GiftVouchers', [
+            'report' => $this->reportService->getGiftVoucherReport($from, $to),
+            'filters' => ['from' => $from->toDateString(), 'to' => $to->toDateString()],
+        ]);
+    }
+
+    /**
+     * Download the gift voucher report as a CSV file: a totals block, then
+     * the vouchers sold in the range.
+     */
+    public function exportGiftVouchers(Request $request): StreamedResponse
+    {
+        [$from, $to] = $this->giftVoucherDateRange($request);
+        $report = $this->reportService->getGiftVoucherReport($from, $to);
+        $money = fn (int $pence): string => number_format($pence / 100, 2, '.', '');
+
+        return response()->streamDownload(function () use ($report, $money): void {
+            $handle = fopen('php://output', 'w');
+            $totals = $report['totals'];
+
+            fputcsv($handle, ['Gift vouchers', $report['from'].' to '.$report['to']]);
+            fputcsv($handle, ['Value sold (card and Klarna)', $money($totals['sold_pence'])]);
+            fputcsv($handle, ['Vouchers sold', $totals['sold_count']]);
+            fputcsv($handle, ['Refunded', $money($totals['refunded_pence'])]);
+            fputcsv($handle, ['Value claimed', $money($totals['claimed_pence'])]);
+            fputcsv($handle, ['Value spent', $money($totals['spent_pence'])]);
+            fputcsv($handle, ['Credit restored after cancellations', $money($totals['restored_pence'])]);
+            fputcsv($handle, ['Credit added by hand', $money($totals['manual_added_pence'])]);
+            fputcsv($handle, ['Owed to learners now: unclaimed vouchers', $money($totals['outstanding_unclaimed_pence'])]);
+            fputcsv($handle, ['Owed to learners now: credit balances', $money($totals['outstanding_balances_pence'])]);
+            fputcsv($handle, ['Owed to learners now: total (not revenue)', $money($totals['outstanding_total_pence'])]);
+            fputcsv($handle, []);
+            fputcsv($handle, ['Purchased At', 'Code', 'Value', 'Remaining', 'Refunded', 'Status', 'Buyer', 'Buyer Email', 'Recipient', 'Learner', 'Stripe Reference']);
+
+            foreach ($report['rows'] as $row) {
+                fputcsv($handle, [
+                    $row['purchased_at'] ? CarbonImmutable::parse($row['purchased_at'])->timezone('Europe/London')->format('Y-m-d H:i') : '',
+                    $row['code'],
+                    $money($row['amount_pence']),
+                    $money($row['remaining_pence']),
+                    $money($row['refunded_pence']),
+                    $row['status_label'],
+                    $row['buyer_name'],
+                    $row['buyer_email'],
+                    $row['recipient_name'],
+                    $row['learner_name'],
+                    $row['stripe_reference'],
+                ]);
+            }
+
+            fclose($handle);
+        }, 'gift-vouchers-'.$report['from'].'-to-'.$report['to'].'.csv', [
+            'Content-Type' => 'text/csv',
+        ]);
+    }
+
+    /**
+     * Date range from `from` / `to` (Y-m-d), defaulting to the current
+     * month so far.
+     *
+     * @return array{0: CarbonImmutable, 1: CarbonImmutable}
+     */
+    protected function giftVoucherDateRange(Request $request): array
+    {
+        $parse = function (mixed $value): ?CarbonImmutable {
+            if (! is_string($value) || ! preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) {
+                return null;
+            }
+
+            try {
+                return CarbonImmutable::createFromFormat('Y-m-d', $value, 'Europe/London')->startOfDay();
+            } catch (\Throwable) {
+                return null;
+            }
+        };
+
+        $today = CarbonImmutable::now('Europe/London')->startOfDay();
+        $from = $parse($request->query('from')) ?? $today->startOfMonth();
+        $to = $parse($request->query('to')) ?? $today;
+
+        return $from->greaterThan($to) ? [$to, $from] : [$from, $to];
+    }
+
+    /**
      * Display active, Stripe-connected instructors with low availability.
      */
     public function lowAvailability(): Response
@@ -451,6 +541,13 @@ class ReportController extends Controller
                 'description' => 'Paid bookings that used a discount code — which code, how much came off and what was charged.',
                 'icon' => 'Percent',
                 'route' => route('reports.discount-codes'),
+            ],
+            [
+                'key' => 'gift-vouchers',
+                'title' => 'Gift Vouchers',
+                'description' => 'Voucher sales, credit claimed and spent, credit added by hand, and credit still owed to learners.',
+                'icon' => 'Gift',
+                'route' => route('reports.gift-vouchers'),
             ],
             [
                 'key' => 'banked-lessons',

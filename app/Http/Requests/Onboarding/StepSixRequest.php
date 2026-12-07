@@ -35,6 +35,10 @@ class StepSixRequest extends FormRequest
                 }
 
                 $enquiry = $this->get('enquiry');
+
+                if ($enquiry instanceof Enquiry && ! $enquiry->isStaffBooking() && ! empty($enquiry->data['gift_voucher'])) {
+                    $validator->errors()->add('payment_mode', 'Gift vouchers can be used when paying in full. Choose Pay in full, or remove the voucher to pay weekly.');
+                }
                 $packageId = $enquiry instanceof Enquiry ? ($enquiry->getStepData(3)['package_id'] ?? null) : null;
                 $package = $packageId ? Package::find($packageId) : null;
 

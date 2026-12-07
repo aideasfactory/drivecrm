@@ -321,6 +321,29 @@ final class EmailTemplateCatalog
                 'guarantee_included_free' => 'The Pass Your Test Guarantee is included free',
             ]),
 
+            self::entry(EmailTemplateKey::LearnerGiftVoucher, 'Gift voucher', $audience, 'Sent when a gift voucher is paid for: to the recipient when sent as a gift, otherwise to the buyer. Staff can resend it from Gift Vouchers.', [
+                'recipient_name' => 'Recipient name (or the buyer when not sent as a gift)',
+                'buyer_name' => 'Buyer name',
+                'amount' => 'Voucher value, e.g. £50.00',
+                'code' => 'The eight-character voucher code',
+                'message' => 'Personal message from the buyer, plain text (blank when none)',
+                'onboarding_url' => 'Link to book lessons on the website',
+                'app_url' => 'Link to the DRIVE app (blank when not configured)',
+                'app_name' => 'Application name',
+            ], 'Your {{amount}} {{app_name}} gift voucher', 'Hello {{recipient_name}}!', "{{#if is_gift}}**{{buyer_name}}** has sent you a **{{amount}}** {{app_name}} driving lessons gift voucher.{{else}}Here is your **{{amount}}** {{app_name}} driving lessons gift voucher.{{/if}}\n\n**Your voucher code:**\n\n# {{code}}\n\n**Value:** {{amount}}\n\n{{#if message}}**Message:**\n\n> {{message}}\n\n{{/if}}**How to use it**\n\n1. New to {{app_name}}? Start booking at {{onboarding_url}} and enter the code at the payment step.\n2. Already learning with us? Open the {{app_name}} app and add the code to your credit.{{#if app_url}} Get the app: {{app_url}}{{/if}}\n\nThe code can be used once and never expires. Its value is added to your credit and can pay for lessons, booking and digital fees.", "Happy driving,\nThe {{app_name}} Team", null, [
+                'is_gift' => 'The voucher was sent as a gift by someone else',
+            ]),
+
+            self::entry(EmailTemplateKey::LearnerGiftVoucherReceipt, 'Gift voucher receipt', $audience, 'Sent to the buyer of a gift voucher that was sent to someone else, confirming the payment and who it was sent to.', [
+                'buyer_name' => 'Buyer name',
+                'recipient_name' => 'Recipient name',
+                'recipient_email' => 'Recipient email',
+                'amount' => 'Amount paid, e.g. £50.00',
+                'purchase_date' => 'Purchase date',
+                'stripe_reference' => 'Payment reference',
+                'app_name' => 'Application name',
+            ], 'Receipt: your {{amount}} {{app_name}} gift voucher', 'Hello {{buyer_name}},', "Thank you for buying a {{app_name}} gift voucher.\n\n**Amount paid:** {{amount}}\n**Date:** {{purchase_date}}\n**Sent to:** {{recipient_name}} ({{recipient_email}})\n**Reference:** {{stripe_reference}}\n\nThe voucher email has been sent to {{recipient_name}}. They can use the code to book driving lessons on the website or in the {{app_name}} app.", "Thanks,\nThe {{app_name}} Team", null),
+
             self::entry(EmailTemplateKey::LearnerInstructorOnWay, 'Instructor on the way', $audience, 'Sent when the instructor taps “on my way” for a lesson.', [
                 'recipient_name' => 'Booker first name',
                 'instructor_name' => 'Instructor name',

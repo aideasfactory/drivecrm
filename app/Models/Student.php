@@ -144,6 +144,14 @@ class Student extends Model
     }
 
     /**
+     * The learner's gift credit balance (created on first use).
+     */
+    public function creditAccount(): HasOne
+    {
+        return $this->hasOne(LearnerCreditAccount::class);
+    }
+
+    /**
      * Get the booking-form order that gave this student Pass Your Test Guarantee.
      */
     public function testPassGuaranteeOrder(): BelongsTo

@@ -10,6 +10,7 @@ use App\Models\Lesson;
 use App\Models\Order;
 use App\Models\Student;
 use App\Support\BookingPayments;
+use App\Support\LearnerCredit;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -34,6 +35,7 @@ class CancelledPaidLessonsReviewNotification extends Notification implements Sho
     /**
      * @param  Collection<int, Lesson>  $paidLessons  Cancelled lessons that had been paid for.
      * @param  array<int, int|null>  $hoursNotice  Hours' notice given for each lesson, keyed by lesson id (negative once it had started).
+     * @param  array<int, int>  $creditRestored  Gift credit returned automatically, keyed by lesson id.
      * @param  bool  $deletedByAdmin  An admin deleted signed-off or past lessons that never took place, so notice and late-cancellation rules do not apply.
      */
     public function __construct(
@@ -47,6 +49,7 @@ class CancelledPaidLessonsReviewNotification extends Notification implements Sho
         public ?string $cancelledByName = null,
         public bool $guaranteeRemoved = false,
         public bool $deletedByAdmin = false,
+        public array $creditRestored = [],
     ) {}
 
     /**
@@ -164,6 +167,44 @@ class CancelledPaidLessonsReviewNotification extends Notification implements Sho
         $message->line('Booking fee (retained, not refunded): '.$this->formatPence($totals['booking_fee']))
             ->line('')
             ->line('**Amount to refund if the pupil is refunded:** '.$this->formatPence($refundPence));
+
+        $this->addGiftCredit($message, $lessons);
+    }
+
+    /**
+     * Lessons paid partly or fully with gift credit: say how much credit was
+     * returned to the pupil automatically (cancelled with enough notice), so
+     * only the card-paid part is ever refunded in Stripe, and how much was not
+     * (late cancellations), which an owner can add back by hand if owed.
+     *
+     * @param  Collection<int, Lesson>  $lessons
+     */
+    protected function addGiftCredit(MailMessage $message, Collection $lessons): void
+    {
+        $order = $this->order;
+
+        if (! $order?->usesCredit()) {
+            return;
+        }
+
+        $shares = LearnerCredit::lessonShares($order, $order->lessons()->with('lessonPayment')->get());
+        $creditPence = (int) $lessons->sum(fn (Lesson $lesson): int => $shares[$lesson->id] ?? 0);
+        $restoredPence = (int) array_sum($this->creditRestored);
+
+        if ($creditPence === 0) {
+            return;
+        }
+
+        $message->line('')
+            ->line('**Paid with gift credit:** '.$this->formatPence($creditPence).' of the cancelled lessons was paid with the pupil\'s gift credit.');
+
+        if ($restoredPence > 0) {
+            $message->line('**Gift credit returned automatically:** '.$this->formatPence($restoredPence).' has been added back to the pupil\'s credit balance. Do not add it back by hand or refund it in Stripe — only the card-paid part follows the normal refund process.');
+        }
+
+        if ($creditPence > $restoredPence) {
+            $message->line('**Gift credit not returned:** '.$this->formatPence($creditPence - $restoredPence).' (late cancellation). If the pupil is owed it, an owner can add it back as credit from Gift Vouchers.');
+        }
     }
 
     /**
