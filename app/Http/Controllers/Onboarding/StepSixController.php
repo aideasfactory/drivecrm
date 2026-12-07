@@ -316,13 +316,14 @@ class StepSixController extends Controller
             $voucher = ($this->claimGiftVoucher)($student, $voucher->code, CreditActorSource::Learner, $student->user);
         }
 
-        $value = $this->voucherLotRemaining($voucher);
+        $lot = LearnerCreditLot::query()->where('gift_voucher_id', $voucher->id)->first();
+        $value = (int) ($lot?->remaining_pence ?? 0);
 
         if ($value <= 0) {
             return 0;
         }
 
-        return ($this->reserveCreditForOrder)($order->refresh(), null, $value, CreditActorSource::Learner, $student->user);
+        return ($this->reserveCreditForOrder)($order->refresh(), null, $value, CreditActorSource::Learner, $student->user, $lot->id);
     }
 
     protected function formatPence(int $pence): string

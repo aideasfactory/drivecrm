@@ -26,7 +26,8 @@ class ReserveCreditForOrderAction
     /**
      * Set aside credit for a pending pay-in-full order: it moves from the
      * spendable balance to "set aside", drawn from the oldest credit first,
-     * and the order records how much credit it uses. The card is only asked
+     * (or from `$preferredLotId` first, e.g. the voucher typed at web
+     * checkout), and the order records how much credit it uses. The card is only asked
      * for what is left.
      *
      * With `$expectedCreditPence` (the figure the learner was shown) the
@@ -42,8 +43,9 @@ class ReserveCreditForOrderAction
         ?int $maxCreditPence = null,
         CreditActorSource $actorSource = CreditActorSource::Learner,
         ?User $actor = null,
+        ?int $preferredLotId = null,
     ): int {
-        return DB::transaction(function () use ($order, $expectedCreditPence, $maxCreditPence, $actorSource, $actor): int {
+        return DB::transaction(function () use ($order, $expectedCreditPence, $maxCreditPence, $actorSource, $actor, $preferredLotId): int {
             $account = ($this->lockAccount)($order->student_id);
             $lockedOrder = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
 
@@ -62,7 +64,7 @@ class ReserveCreditForOrderAction
                 return 0;
             }
 
-            $this->allocateFromLots($account->id, $lockedOrder->id, $creditPence);
+            $this->allocateFromLots($account->id, $lockedOrder->id, $creditPence, $preferredLotId);
 
             $account->update([
                 'available_pence' => $account->available_pence - $creditPence,
@@ -86,11 +88,12 @@ class ReserveCreditForOrderAction
         });
     }
 
-    protected function allocateFromLots(int $accountId, int $orderId, int $creditPence): void
+    protected function allocateFromLots(int $accountId, int $orderId, int $creditPence, ?int $preferredLotId = null): void
     {
         $lots = LearnerCreditLot::query()
             ->where('learner_credit_account_id', $accountId)
             ->where('remaining_pence', '>', 0)
+            ->when($preferredLotId, fn ($query) => $query->orderByRaw('CASE WHEN id = ? THEN 0 ELSE 1 END', [$preferredLotId]))
             ->orderBy('id')
             ->lockForUpdate()
             ->get();
