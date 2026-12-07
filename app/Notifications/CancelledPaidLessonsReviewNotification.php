@@ -153,7 +153,9 @@ class CancelledPaidLessonsReviewNotification extends Notification implements Sho
         }
 
         // A refund returns everything except the booking fee, which is kept.
-        $refundPence = $totals['paid'] - $totals['booking_fee'];
+        // Any gift-credit part is never refunded by card.
+        $creditPence = $this->giftCreditPence($lessons);
+        $refundPence = max(0, $totals['paid'] - $totals['booking_fee'] - $creditPence);
 
         $message->line('')
             ->line('**Total paid for cancelled lessons:** '.$this->formatPence($totals['paid']))
@@ -166,9 +168,27 @@ class CancelledPaidLessonsReviewNotification extends Notification implements Sho
 
         $message->line('Booking fee (retained, not refunded): '.$this->formatPence($totals['booking_fee']))
             ->line('')
-            ->line('**Amount to refund if the pupil is refunded:** '.$this->formatPence($refundPence));
+            ->line('**Amount to refund'.($creditPence > 0 ? ' by card' : '').' if the pupil is refunded:** '.$this->formatPence($refundPence));
 
         $this->addGiftCredit($message, $lessons);
+    }
+
+    /**
+     * The gift-credit part of what was paid for these lessons.
+     *
+     * @param  Collection<int, Lesson>  $lessons
+     */
+    protected function giftCreditPence(Collection $lessons): int
+    {
+        $order = $this->order;
+
+        if (! $order?->usesCredit()) {
+            return 0;
+        }
+
+        $shares = LearnerCredit::lessonShares($order, $order->lessons()->with('lessonPayment')->get());
+
+        return (int) $lessons->sum(fn (Lesson $lesson): int => $shares[$lesson->id] ?? 0);
     }
 
     /**
@@ -181,14 +201,7 @@ class CancelledPaidLessonsReviewNotification extends Notification implements Sho
      */
     protected function addGiftCredit(MailMessage $message, Collection $lessons): void
     {
-        $order = $this->order;
-
-        if (! $order?->usesCredit()) {
-            return;
-        }
-
-        $shares = LearnerCredit::lessonShares($order, $order->lessons()->with('lessonPayment')->get());
-        $creditPence = (int) $lessons->sum(fn (Lesson $lesson): int => $shares[$lesson->id] ?? 0);
+        $creditPence = $this->giftCreditPence($lessons);
         $restoredPence = (int) array_sum($this->creditRestored);
 
         if ($creditPence === 0) {
