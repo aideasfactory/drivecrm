@@ -9,6 +9,7 @@ use App\Enums\LearnerCreditEntryType;
 use App\Models\LearnerCreditAccount;
 use App\Models\LearnerCreditEntry;
 use App\Models\User;
+use Illuminate\Support\Str;
 
 class RecordLearnerCreditEntryAction
 {
@@ -42,7 +43,7 @@ class RecordLearnerCreditEntryAction
             'lesson_id' => $lessonId,
             'actor_user_id' => $actor?->id,
             'actor_source' => $actorSource,
-            'reason' => $reason,
+            'reason' => $reason === null ? null : Str::limit($reason, 500, ''),
             'metadata' => $metadata,
         ]);
     }

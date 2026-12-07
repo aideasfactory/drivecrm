@@ -9,6 +9,7 @@ use App\Enums\GiftVoucherEventType;
 use App\Models\GiftVoucher;
 use App\Models\GiftVoucherEvent;
 use App\Models\User;
+use Illuminate\Support\Str;
 
 class RecordGiftVoucherEventAction
 {
@@ -33,7 +34,7 @@ class RecordGiftVoucherEventAction
             'amount_pence' => $amountPence,
             'actor_user_id' => $actor?->id,
             'actor_source' => $actorSource,
-            'reason' => $reason,
+            'reason' => $reason === null ? null : Str::limit($reason, 500, ''),
             'stripe_reference' => $stripeReference,
             'metadata' => $metadata,
         ]);

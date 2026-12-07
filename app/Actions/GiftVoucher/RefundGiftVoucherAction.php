@@ -12,6 +12,7 @@ use App\Models\GiftVoucher;
 use App\Models\User;
 use App\Services\StripeService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class RefundGiftVoucherAction
@@ -66,7 +67,7 @@ class RefundGiftVoucherAction
                     'remaining_pence' => 0,
                     'cancelled_at' => now(),
                     'cancelled_by_user_id' => $actor->id,
-                    'cancellation_reason' => "Refunded: {$reason}",
+                    'cancellation_reason' => Str::limit("Refunded: {$reason}", 500, ''),
                 ] : []),
             ]);
 
