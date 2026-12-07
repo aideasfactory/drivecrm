@@ -15,6 +15,12 @@ use Illuminate\Support\Collection;
 class LearnerCredit
 {
     /**
+     * Stripe's smallest GBP card charge. Credit never leaves less than this
+     * to pay by card: it is reduced so the card pays exactly this instead.
+     */
+    public const STRIPE_MINIMUM_CHARGE_PENCE = 30;
+
+    /**
      * Split a pay-in-full total between credit and card. Credit pays as much
      * of the total (fees included) as the balance allows.
      *
@@ -28,6 +34,12 @@ class LearnerCredit
 
         if ($maxCreditPence !== null) {
             $creditToApply = min($creditToApply, max(0, $maxCreditPence));
+        }
+
+        $left = $totalPence - $creditToApply;
+
+        if ($creditToApply > 0 && $left > 0 && $left < self::STRIPE_MINIMUM_CHARGE_PENCE) {
+            $creditToApply = max(0, $totalPence - self::STRIPE_MINIMUM_CHARGE_PENCE);
         }
 
         return [

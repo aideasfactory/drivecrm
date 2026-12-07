@@ -572,11 +572,21 @@ const upfrontTotalPence = computed(() =>
   (props.pricing?.package_total_with_fees_pence ?? 0) + selectedGuarantee.value.charge_pence
 )
 
-const voucherCreditPence = computed(() =>
-  props.giftVoucher && !props.staffBooking && form.payment_mode === 'upfront'
-    ? Math.min(props.giftVoucher.value_pence ?? 0, upfrontTotalPence.value)
-    : 0
-)
+const STRIPE_MINIMUM_CHARGE_PENCE = 30
+
+const voucherCreditPence = computed(() => {
+  if (!props.giftVoucher || props.staffBooking || form.payment_mode !== 'upfront') {
+    return 0
+  }
+
+  const total = upfrontTotalPence.value
+  const credit = Math.min(props.giftVoucher.value_pence ?? 0, total)
+  const left = total - credit
+
+  return credit > 0 && left > 0 && left < STRIPE_MINIMUM_CHARGE_PENCE
+    ? Math.max(0, total - STRIPE_MINIMUM_CHARGE_PENCE)
+    : credit
+})
 
 const amountLeftToPayPence = computed(() => upfrontTotalPence.value - voucherCreditPence.value)
 
