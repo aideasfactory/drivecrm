@@ -49,7 +49,7 @@ class RefundGiftVoucherAction
             $result = $this->stripeService->refundPaymentIntent(
                 $locked->stripe_payment_intent_id,
                 $amountPence,
-                "gift-voucher-{$locked->id}-refund-{$locked->refunded_pence}-{$amountPence}",
+                "gift-voucher-{$locked->id}-refund-".Str::uuid(),
                 ['gift_voucher_id' => $locked->id, 'code' => $locked->code, 'refunded_by' => $actor->id],
             );
 
