@@ -542,13 +542,16 @@ class PupilController extends Controller
     {
         $payments = app(GetStudentPaymentsAction::class)($student);
 
-        if (request()->user()?->isInstructor()) {
+        $user = request()->user();
+
+        if ($user?->isInstructor()) {
             $payments = $payments->map(
-                fn (array $payment): array => Arr::except(
-                    StripeTransferFailure::concealFromInstructor($payment, 'payout_status', 'payout_failure_message'),
-                    ['gift_credit_pence', 'card_pence'],
-                )
+                fn (array $payment): array => StripeTransferFailure::concealFromInstructor($payment, 'payout_status', 'payout_failure_message')
             );
+        }
+
+        if ($user?->isInstructor() || $user?->isStudent()) {
+            $payments = $payments->map(fn (array $payment): array => Arr::except($payment, ['gift_credit_pence', 'card_pence']));
         }
 
         return response()->json([
