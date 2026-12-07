@@ -41,7 +41,7 @@ class PaidInFullPaymentReceivedNotification extends Notification implements Shou
     {
         $order = $this->order;
 
-        return $this->templatedMail(
+        $message = $this->templatedMail(
             EmailTemplateKey::LearnerPaidInFullPaymentReceived,
             [
                 'recipient_name' => $this->recipientName(),
@@ -56,6 +56,12 @@ class PaidInFullPaymentReceivedNotification extends Notification implements Shou
                 'booked_by_contact' => $this->isBookedByContact,
             ],
         );
+
+        foreach ($order->giftCreditReceiptLines() as $line) {
+            $message->line($line);
+        }
+
+        return $message;
     }
 
     protected function recipientName(): string
@@ -75,6 +81,8 @@ class PaidInFullPaymentReceivedNotification extends Notification implements Shou
         return [
             'order_id' => $this->order->id,
             'amount' => $this->order->formatted_amount_paid,
+            'credit_applied_pence' => (int) $this->order->credit_applied_pence,
+            'paid_by_card_pence' => $this->order->amountDueByCardPence(),
         ];
     }
 }

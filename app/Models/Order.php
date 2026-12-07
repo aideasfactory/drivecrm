@@ -7,6 +7,7 @@ use App\Enums\OrderSource;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMode;
 use App\Enums\PaymentStatus;
+use App\Support\LearnerCredit;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -148,6 +149,24 @@ class Order extends Model
     public function amountDueByCardPence(): int
     {
         return max(0, (int) $this->total_price_pence - (int) $this->credit_applied_pence);
+    }
+
+    /**
+     * Receipt lines showing how a pay-in-full order was split between gift
+     * credit and card. Empty when no credit was applied.
+     *
+     * @return list<string>
+     */
+    public function giftCreditReceiptLines(): array
+    {
+        if (! $this->usesCredit()) {
+            return [];
+        }
+
+        return [
+            '**Paid with gift credit:** '.LearnerCredit::formatPence((int) $this->credit_applied_pence),
+            '**Paid by card:** '.LearnerCredit::formatPence($this->amountDueByCardPence()),
+        ];
     }
 
     /**
