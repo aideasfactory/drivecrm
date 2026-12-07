@@ -51,13 +51,6 @@ class AddManualCreditAction
                 metadata: ['learner_credit_lot_id' => $lot->id],
             );
 
-            $student->logActivity(
-                'Gift credit of £'.number_format($amountPence / 100, 2)." added by {$owner->name}: {$reason}",
-                'payment',
-                ['type' => 'learner_credit_manual_added', 'amount_pence' => $amountPence, 'user_id' => $owner->id],
-                'Gift credit added'
-            );
-
             return $account;
         });
     }

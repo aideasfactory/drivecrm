@@ -95,13 +95,6 @@ class ClaimGiftVoucherAction
                 metadata: ['student_id' => $student->id],
             );
 
-            $student->logActivity(
-                'Gift voucher '.$voucher->code.' claimed: £'.number_format($value / 100, 2).' added to credit',
-                'payment',
-                ['type' => 'gift_voucher_claimed', 'gift_voucher_id' => $voucher->id, 'amount_pence' => $value],
-                'Gift voucher claimed'
-            );
-
             return $voucher;
         });
     }
