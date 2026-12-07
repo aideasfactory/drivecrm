@@ -223,11 +223,11 @@ class CreateSlotOfferAction
                 $instructor,
                 "Short-notice slot offered for {$slot}{$priceSuffix} to {$pupilCount} pupil(s)"
                     .($pupilNames !== '' ? ": {$pupilNames}" : '')
-                    .' — push notification sent to '.count($pushedStudentIds),
+                    .' — push notification queued for '.count($pushedStudentIds),
                 'booking',
                 array_merge($metadata, [
                     'student_ids' => $students->pluck('id')->all(),
-                    'pushed_student_ids' => $pushedStudentIds,
+                    'push_queued_student_ids' => $pushedStudentIds,
                 ]),
                 "Offered short-notice slot {$slot} to {$pupilCount} pupil(s)",
             );
@@ -238,10 +238,10 @@ class CreateSlotOfferAction
                 ($this->logActivity)(
                     $student,
                     "Short-notice slot offered by {$instructorName} for {$slot}{$priceSuffix}"
-                        .($pushed ? ' — push notification sent' : ' — no push notification (no device token)'),
+                        .($pushed ? ' — push notification queued' : ' — no push notification (no device token)'),
                     'booking',
                     array_merge($metadata, [
-                        'push_sent' => $pushed,
+                        'push_queued' => $pushed,
                     ]),
                     "Short-notice slot offered: {$slot}",
                 );
