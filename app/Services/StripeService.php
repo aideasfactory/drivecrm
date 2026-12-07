@@ -1230,6 +1230,12 @@ class StripeService
                 'metadata' => $metadata,
             ], ['idempotency_key' => $idempotencyKey]);
 
+            if (in_array($refund->status, ['failed', 'canceled'], true)) {
+                Log::error('Stripe refund not completed', ['payment_intent' => $paymentIntentId, 'refund' => $refund->id, 'status' => $refund->status]);
+
+                return ['success' => false, 'refund_id' => $refund->id, 'error' => "Refund {$refund->status}"];
+            }
+
             return ['success' => true, 'refund_id' => $refund->id];
         } catch (ApiErrorException $e) {
             Log::error('Stripe refund failed', ['payment_intent' => $paymentIntentId, 'amount_pence' => $amountPence, 'error' => $e->getMessage()]);
