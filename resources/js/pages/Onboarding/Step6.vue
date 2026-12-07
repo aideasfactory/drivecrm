@@ -151,7 +151,7 @@
                               <div class="text-sm text-muted-foreground">
                                 {{ staffBooking ? 'First week paid via emailed link' : 'Pay the first week now' }}, then {{ weeklyInvoiceLabel(Math.max((package?.lessons_count || 0) - 1, 0)) }} (incl. booking &amp; digital fees)
                               </div>
-                              <div v-if="!staffBooking" class="text-xs text-muted-foreground">Gift vouchers can be used when paying in full.</div>
+                              <div v-if="!staffBooking" class="text-xs text-muted-foreground">Gift credit can't pay weekly. A voucher entered below is added to your balance to use in the app.</div>
                             </div>
                             <div class="shrink-0 text-right text-xl font-bold">
                               {{ package?.weekly_payment || '0.00' }}<span class="text-sm font-normal text-muted-foreground">/lesson</span>
@@ -306,7 +306,7 @@
                     </div>
                   </div>
 
-                  <!-- Gift voucher (GV-28): learner checkouts only, pay in full only -->
+                  <!-- Gift voucher (GV-06/GV-28): learner checkouts only; pay in full applies it, weekly claims it to the balance -->
                   <div v-if="!staffBooking">
                     <h3 class="text-lg font-semibold mb-4">Gift voucher</h3>
 
@@ -319,8 +319,10 @@
                         <div class="min-w-0">
                           <p class="font-medium">Voucher {{ giftVoucher.code }} applied</p>
                           <p class="text-sm text-muted-foreground">
-                            {{ giftVoucher.value }} goes towards this booking when you pay in full.
-                            <template v-if="form.payment_mode === 'weekly'">Choose Pay in full to use it.</template>
+                            <template v-if="form.payment_mode === 'weekly'">
+                              {{ giftVoucher.value }} will be added to your gift credit balance to spend in the app. Credit can't pay weekly; choose Pay in full to use it on this booking.
+                            </template>
+                            <template v-else>{{ giftVoucher.value }} goes towards this booking.</template>
                           </p>
                         </div>
                       </div>

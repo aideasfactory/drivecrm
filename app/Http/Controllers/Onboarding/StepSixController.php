@@ -304,6 +304,19 @@ class StepSixController extends Controller
     }
 
     /**
+     * Claim the typed voucher onto the learner's balance without setting any
+     * credit aside (weekly checkout: the balance is spent later in the app).
+     *
+     * @throws LearnerCreditException
+     */
+    protected function claimGiftVoucherOnly(GiftVoucher $voucher, Student $student): void
+    {
+        if ((int) $voucher->claimed_by_student_id !== $student->id) {
+            ($this->claimGiftVoucher)($student, $voucher->code, CreditActorSource::Learner, $student->user);
+        }
+    }
+
+    /**
      * Claim the typed voucher onto the learner's account (if not already
      * theirs) and set its value aside for this pay-in-full order, in the
      * same transaction as the order. Returns the credit applied.
@@ -453,11 +466,17 @@ class StepSixController extends Controller
                 : BookingPayments::learnerHoldExpiresAt();
             $order->save();
 
-            // Gift voucher typed at this step: pay in full by the learner only.
-            $giftVoucher = $enquiry->isStaffBooking() || $paymentMode !== PaymentMode::UPFRONT
-                ? null
-                : $this->appliedGiftVoucher($enquiry);
-            $giftCreditPence = $giftVoucher ? $this->applyGiftVoucherToOrder($giftVoucher, $student, $order) : 0;
+            // Gift voucher typed at this step (learner checkouts only). Pay in
+            // full: claimed and put towards this order. Weekly: claimed onto the
+            // balance only, for later use in the app; credit never pays weekly.
+            $giftVoucher = $enquiry->isStaffBooking() ? null : $this->appliedGiftVoucher($enquiry);
+            $giftCreditPence = 0;
+
+            if ($giftVoucher && $paymentMode === PaymentMode::UPFRONT) {
+                $giftCreditPence = $this->applyGiftVoucherToOrder($giftVoucher, $student, $order);
+            } elseif ($giftVoucher) {
+                $this->claimGiftVoucherOnly($giftVoucher, $student);
+            }
             $order->refresh();
 
             Log::info('Order created successfully', [
