@@ -6,7 +6,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -78,7 +78,10 @@ const props = defineProps<{
     creditHistory: CreditEntry[]
 }>()
 
-const page = usePage<{ flash?: { success?: string | null; error?: string | null } }>()
+const page = usePage()
+const flash = computed(() => (page.props as unknown as { flash?: { success?: string | null; error?: string | null } }).flash)
+
+const errorsOf = (form: { errors: object }): Record<string, string | undefined> => form.errors as Record<string, string | undefined>
 
 const formatCurrency = (pence: number | null): string =>
     pence === null ? '—' : new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(pence / 100)
@@ -114,9 +117,9 @@ function submitRefund(): void {
     <AppLayout :breadcrumbs="[{ title: 'Gift Vouchers', href: giftVouchersIndex().url }, { title: voucher.code }]">
         <Head :title="`Voucher ${voucher.code}`" />
         <div class="flex flex-col gap-6 p-6">
-            <Alert v-if="page.props.flash?.success"><AlertDescription>{{ page.props.flash.success }}</AlertDescription></Alert>
-            <Alert v-if="Object.keys(resendForm.errors).length || page.props.flash?.error" variant="destructive">
-                <AlertDescription>{{ page.props.flash?.error ?? Object.values(resendForm.errors)[0] }}</AlertDescription>
+            <Alert v-if="flash?.success"><AlertDescription>{{ flash?.success }}</AlertDescription></Alert>
+            <Alert v-if="Object.keys(resendForm.errors).length || flash?.error" variant="destructive">
+                <AlertDescription>{{ flash?.error ?? Object.values(resendForm.errors)[0] }}</AlertDescription>
             </Alert>
 
             <div class="flex flex-wrap items-start justify-between gap-4">
@@ -226,55 +229,55 @@ function submitRefund(): void {
             </Card>
         </div>
 
-        <Dialog v-model:open="cancelOpen">
-            <DialogContent>
-                <DialogHeader>
-                    <DialogTitle>Cancel voucher {{ voucher.code }}</DialogTitle>
-                    <DialogDescription>
+        <Sheet v-model:open="cancelOpen">
+            <SheetContent side="right" class="flex flex-col gap-4 overflow-y-auto sm:max-w-md">
+                <SheetHeader>
+                    <SheetTitle>Cancel voucher {{ voucher.code }}</SheetTitle>
+                    <SheetDescription>
                         The code stops working. If it was claimed, the {{ formatCurrency(voucher.unspent_pence) }} still unspent is removed from the learner's credit; anything already spent stays spent.
                         No money is refunded — use Refund for that.
-                    </DialogDescription>
-                </DialogHeader>
-                <div class="space-y-2">
+                    </SheetDescription>
+                </SheetHeader>
+                <div class="space-y-2 px-4">
                     <Label for="cancel_reason">Reason</Label>
                     <Textarea id="cancel_reason" v-model="cancelForm.reason" rows="3" />
                     <p v-if="cancelForm.errors.reason" class="text-sm text-destructive">{{ cancelForm.errors.reason }}</p>
-                    <p v-if="cancelForm.errors.voucher" class="text-sm text-destructive">{{ cancelForm.errors.voucher }}</p>
+                    <p v-if="errorsOf(cancelForm).voucher" class="text-sm text-destructive">{{ errorsOf(cancelForm).voucher }}</p>
                 </div>
-                <DialogFooter>
+                <SheetFooter>
                     <Button variant="outline" @click="cancelOpen = false">Keep voucher</Button>
                     <Button variant="destructive" :disabled="cancelForm.processing" @click="submitCancel">Cancel voucher</Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
+                </SheetFooter>
+            </SheetContent>
+        </Sheet>
 
-        <Dialog v-model:open="refundOpen">
-            <DialogContent>
-                <DialogHeader>
-                    <DialogTitle>Refund voucher {{ voucher.code }}</DialogTitle>
-                    <DialogDescription>
+        <Sheet v-model:open="refundOpen">
+            <SheetContent side="right" class="flex flex-col gap-4 overflow-y-auto sm:max-w-md">
+                <SheetHeader>
+                    <SheetTitle>Refund voucher {{ voucher.code }}</SheetTitle>
+                    <SheetDescription>
                         Refunds the buyer's payment through Stripe. Up to {{ formatCurrency(voucher.unspent_pence) }} (paid and still unspent).
                         The refunded amount is taken off the voucher; refunding everything left cancels the code.
-                    </DialogDescription>
-                </DialogHeader>
-                <div class="space-y-4">
+                    </SheetDescription>
+                </SheetHeader>
+                <div class="space-y-4 px-4">
                     <div class="space-y-2">
                         <Label for="refund_amount">Amount (£)</Label>
                         <Input id="refund_amount" v-model="refundForm.amount" type="number" min="0.01" step="0.01" :max="voucher.unspent_pence / 100" />
-                        <p v-if="refundForm.errors.amount_pence" class="text-sm text-destructive">{{ refundForm.errors.amount_pence }}</p>
+                        <p v-if="errorsOf(refundForm).amount_pence" class="text-sm text-destructive">{{ errorsOf(refundForm).amount_pence }}</p>
                     </div>
                     <div class="space-y-2">
                         <Label for="refund_reason">Reason</Label>
                         <Textarea id="refund_reason" v-model="refundForm.reason" rows="3" />
                         <p v-if="refundForm.errors.reason" class="text-sm text-destructive">{{ refundForm.errors.reason }}</p>
-                        <p v-if="refundForm.errors.voucher" class="text-sm text-destructive">{{ refundForm.errors.voucher }}</p>
+                        <p v-if="errorsOf(refundForm).voucher" class="text-sm text-destructive">{{ errorsOf(refundForm).voucher }}</p>
                     </div>
                 </div>
-                <DialogFooter>
+                <SheetFooter>
                     <Button variant="outline" @click="refundOpen = false">Close</Button>
                     <Button :disabled="refundForm.processing" @click="submitRefund">Refund</Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
+                </SheetFooter>
+            </SheetContent>
+        </Sheet>
     </AppLayout>
 </template>

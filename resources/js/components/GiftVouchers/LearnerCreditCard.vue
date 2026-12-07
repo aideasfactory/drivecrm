@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue'
 import axios from 'axios'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -117,13 +117,13 @@ onMounted(load)
             </Table>
         </CardContent>
 
-        <Dialog v-model:open="addOpen">
-            <DialogContent>
-                <DialogHeader>
-                    <DialogTitle>Add gift credit</DialogTitle>
-                    <DialogDescription>Owners only. The credit never expires, stacks with the learner's balance and is spent like voucher credit.</DialogDescription>
-                </DialogHeader>
-                <div class="space-y-4">
+        <Sheet v-model:open="addOpen">
+            <SheetContent side="right" class="flex flex-col gap-4 overflow-y-auto sm:max-w-md">
+                <SheetHeader>
+                    <SheetTitle>Add gift credit</SheetTitle>
+                    <SheetDescription>Owners only. The credit never expires, stacks with the learner's balance and is spent like voucher credit.</SheetDescription>
+                </SheetHeader>
+                <div class="space-y-4 px-4">
                     <div class="space-y-2">
                         <Label for="credit_amount">Amount (£)</Label>
                         <Input id="credit_amount" v-model="amount" type="number" min="0.01" step="0.01" />
@@ -135,11 +135,11 @@ onMounted(load)
                         <p v-if="errors.reason" class="text-sm text-destructive">{{ errors.reason }}</p>
                     </div>
                 </div>
-                <DialogFooter>
+                <SheetFooter>
                     <Button variant="outline" @click="addOpen = false">Cancel</Button>
                     <Button :disabled="saving" @click="addCredit">Add credit</Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
+                </SheetFooter>
+            </SheetContent>
+        </Sheet>
     </Card>
 </template>

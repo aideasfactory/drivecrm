@@ -35,6 +35,8 @@ const form = useForm({
     message: '',
 })
 
+const paymentError = computed(() => (form.errors as Record<string, string | undefined>).payment)
+
 const selectedLabel = computed(() => props.amounts.find((a) => a.amount_pence === form.amount_pence)?.label ?? '')
 
 function submit(): void {
@@ -132,7 +134,7 @@ function submit(): void {
                             </div>
                         </div>
 
-                        <p v-if="form.errors.payment" class="text-sm text-destructive">{{ form.errors.payment }}</p>
+                        <p v-if="paymentError" class="text-sm text-destructive">{{ paymentError }}</p>
 
                         <Button type="submit" class="w-full cursor-pointer" size="lg" :disabled="form.processing || !form.amount_pence">
                             <Spinner v-if="form.processing" class="mr-2 h-4 w-4 animate-spin" />
