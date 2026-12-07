@@ -24,8 +24,9 @@ class SendGiftVoucherEmailsAction
      * Send the emails for a newly paid voucher, once each: the voucher email
      * to the recipient (gift) or the buyer, and for a gift a receipt to the
      * buyer. Each is marked as sent on the voucher under a row lock so
-     * repeated confirmations never send it twice. A failure is logged and
-     * left unmarked so `gift-vouchers:reconcile` retries it.
+     * repeated confirmations never send it twice. Emails are sent straight
+     * away (not queued) so a failed send is logged and left unmarked, and
+     * `gift-vouchers:reconcile` retries it.
      */
     public function __invoke(GiftVoucher $voucher): void
     {
@@ -78,7 +79,7 @@ class SendGiftVoucherEmailsAction
             ? ['name' => $purchase->buyer_name, 'email' => $purchase->buyer_email]
             : $purchase->voucherRecipient();
 
-        Notification::route('mail', $recipient['email'])->notify(new GiftVoucherNotification($voucher, $recipient['name']));
+        Notification::route('mail', $recipient['email'])->notifyNow(new GiftVoucherNotification($voucher, $recipient['name']));
 
         ($this->recordEvent)($voucher, $event, $source, $actor, metadata: ['to' => $recipient['email']]);
 
@@ -89,7 +90,7 @@ class SendGiftVoucherEmailsAction
     {
         $purchase = $voucher->purchase;
 
-        Notification::route('mail', $purchase->buyer_email)->notify(new GiftVoucherReceiptNotification($voucher));
+        Notification::route('mail', $purchase->buyer_email)->notifyNow(new GiftVoucherReceiptNotification($voucher));
 
         ($this->recordEvent)($voucher, $event, $source, $actor, metadata: ['to' => $purchase->buyer_email]);
 
