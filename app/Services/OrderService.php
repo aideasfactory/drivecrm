@@ -803,17 +803,28 @@ class OrderService extends BaseService
             return false;
         }
 
-        $this->runConfirmationFollowUps($order);
-        $this->sendFirstPaymentEmails($order);
+        $followUps = function () use ($order): void {
+            $this->runConfirmationFollowUps($order);
+            $this->sendFirstPaymentEmails($order);
 
-        ($this->notifyInstructorOfLessonPaid)(
-            LessonPayment::query()
-                ->whereHas('lesson', fn ($query) => $query->where('order_id', $order->id))
-                ->with('lesson')
-                ->get(),
-            $order->student,
-            $order->instructor,
-        );
+            ($this->notifyInstructorOfLessonPaid)(
+                LessonPayment::query()
+                    ->whereHas('lesson', fn ($query) => $query->where('order_id', $order->id))
+                    ->with('lesson')
+                    ->get(),
+                $order->student,
+                $order->instructor,
+            );
+        };
+
+        // A fully credit-paid order can be confirmed inside a caller's
+        // transaction (accepting a slot offer): hold the side effects until it
+        // commits. Runs straight away when no transaction is open.
+        if ($paymentIntentId === null && $order->usesCredit()) {
+            DB::afterCommit($followUps);
+        } else {
+            $followUps();
+        }
 
         return true;
     }
