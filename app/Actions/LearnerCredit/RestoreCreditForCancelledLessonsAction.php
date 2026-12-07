@@ -8,6 +8,7 @@ use App\Enums\CreditActorSource;
 use App\Enums\LearnerCreditAllocationStatus;
 use App\Enums\LearnerCreditEntryType;
 use App\Models\LearnerCreditAllocation;
+use App\Models\LearnerCreditEntry;
 use App\Models\Lesson;
 use App\Models\Order;
 use App\Models\User;
@@ -27,8 +28,7 @@ class RestoreCreditForCancelledLessonsAction
      * Return the credit-paid part of lessons cancelled with enough notice
      * (GV-15) to the learner's balance. Each lesson's credit part is its
      * share of the order total; the card-paid part is left to the normal
-     * refund process. Credit already restored for an order is never restored
-     * twice, and the total never exceeds the credit spent on the order.
+     * refund process. A lesson's credit is never restored twice, and the total never exceeds the credit spent on the order.
      *
      * @param  Collection<int, Lesson>  $lessons  the lessons being cancelled
      * @return array<int, int> lesson id => credit restored in pence
@@ -63,8 +63,18 @@ class RestoreCreditForCancelledLessonsAction
             $orderLessons = $order->lessons()->with('lessonPayment')->get();
             $shares = LearnerCredit::lessonShares($order, $orderLessons);
             $restored = [];
+            $alreadyRestored = LearnerCreditEntry::query()
+                ->where('order_id', $order->id)
+                ->where('type', LearnerCreditEntryType::Restored)
+                ->whereIn('lesson_id', $lessons->pluck('id'))
+                ->pluck('lesson_id')
+                ->all();
 
             foreach ($lessons as $lesson) {
+                if (in_array($lesson->id, $alreadyRestored, false)) {
+                    continue;
+                }
+
                 $amount = min($shares[$lesson->id] ?? 0, $restorable);
 
                 if ($amount <= 0) {
