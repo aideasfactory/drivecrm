@@ -93,7 +93,7 @@ function submit(): void {
                         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                             <div class="space-y-2">
                                 <Label for="buyer_name">Your name <span class="text-destructive">*</span></Label>
-                                <Input id="buyer_name" v-model="form.buyer_name" autocomplete="name" maxlength="255" />
+                                <Input id="buyer_name" v-model="form.buyer_name" autocomplete="name" maxlength="120" />
                                 <p v-if="form.errors.buyer_name" class="text-sm text-destructive">{{ form.errors.buyer_name }}</p>
                             </div>
                             <div class="space-y-2">
@@ -117,7 +117,7 @@ function submit(): void {
                             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                 <div class="space-y-2">
                                     <Label for="recipient_name">Recipient's name <span class="text-destructive">*</span></Label>
-                                    <Input id="recipient_name" v-model="form.recipient_name" maxlength="255" />
+                                    <Input id="recipient_name" v-model="form.recipient_name" maxlength="120" />
                                     <p v-if="form.errors.recipient_name" class="text-sm text-destructive">{{ form.errors.recipient_name }}</p>
                                 </div>
                                 <div class="space-y-2">

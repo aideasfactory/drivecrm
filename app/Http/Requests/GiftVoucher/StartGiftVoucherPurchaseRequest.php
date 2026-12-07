@@ -22,10 +22,10 @@ class StartGiftVoucherPurchaseRequest extends FormRequest
     {
         return [
             'amount_pence' => ['required', 'integer', Rule::in(array_keys(GiftVouchers::offeredPrices()))],
-            'buyer_name' => ['required', 'string', 'max:255'],
+            'buyer_name' => ['required', 'string', 'max:120'],
             'buyer_email' => ['required', 'string', 'email:rfc', 'max:255'],
             'send_as_gift' => ['sometimes', 'boolean'],
-            'recipient_name' => ['nullable', 'required_if_accepted:send_as_gift', 'string', 'max:255'],
+            'recipient_name' => ['nullable', 'required_if_accepted:send_as_gift', 'string', 'max:120'],
             'recipient_email' => ['nullable', 'required_if_accepted:send_as_gift', 'string', 'email:rfc', 'max:255'],
             'message' => ['nullable', 'string', 'max:'.GiftVouchers::messageMaxLength()],
         ];
