@@ -182,19 +182,21 @@ class ReportController extends Controller
             fputcsv($handle, []);
             fputcsv($handle, ['Purchased At', 'Code', 'Value', 'Remaining', 'Refunded', 'Status', 'Buyer', 'Buyer Email', 'Recipient', 'Learner', 'Stripe Reference']);
 
+            $text = fn (?string $value): string => preg_match('/^[=+\-@\t\r]/', (string) $value) ? "'".$value : (string) $value;
+
             foreach ($report['rows'] as $row) {
                 fputcsv($handle, [
                     $row['purchased_at'] ? CarbonImmutable::parse($row['purchased_at'])->timezone('Europe/London')->format('Y-m-d H:i') : '',
-                    $row['code'],
+                    $text($row['code']),
                     $money($row['amount_pence']),
                     $money($row['remaining_pence']),
                     $money($row['refunded_pence']),
                     $row['status_label'],
-                    $row['buyer_name'],
-                    $row['buyer_email'],
-                    $row['recipient_name'],
-                    $row['learner_name'],
-                    $row['stripe_reference'],
+                    $text($row['buyer_name']),
+                    $text($row['buyer_email']),
+                    $text($row['recipient_name']),
+                    $text($row['learner_name']),
+                    $text($row['stripe_reference']),
                 ]);
             }
 
