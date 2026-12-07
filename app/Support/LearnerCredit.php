@@ -54,7 +54,8 @@ class LearnerCredit
     /**
      * Each lesson's share of the credit spent on an order, in proportion to
      * its share of the order total (its PAID payment row). Shares always add
-     * up to the credit applied; leftover pence go to the first lesson.
+     * up to the credit applied; leftover rounding pence go to the earliest
+     * lessons without taking any lesson's share above its payment.
      *
      * @param  Collection<int, Lesson>  $lessons  every lesson on the order, with lessonPayment loaded
      * @return array<int, int> lesson id => credit pence
@@ -70,13 +71,26 @@ class LearnerCredit
 
         $sorted = $lessons->sortBy('id')->values();
         $shares = [];
+        $lessonPence = [];
 
         foreach ($sorted as $lesson) {
-            $lessonPence = (int) ($lesson->lessonPayment?->amount_pence ?? 0);
-            $shares[$lesson->id] = intdiv($credit * $lessonPence, $total);
+            $lessonPence[$lesson->id] = (int) ($lesson->lessonPayment?->amount_pence ?? 0);
+            $shares[$lesson->id] = intdiv($credit * $lessonPence[$lesson->id], $total);
         }
 
-        $shares[$sorted->first()->id] += $credit - array_sum($shares);
+        $leftover = $credit - array_sum($shares);
+
+        foreach ($shares as $lessonId => $share) {
+            if ($leftover <= 0) {
+                break;
+            }
+
+            $extra = min($leftover, max(0, $lessonPence[$lessonId] - $share));
+            $shares[$lessonId] += $extra;
+            $leftover -= $extra;
+        }
+
+        $shares[$sorted->first()->id] += $leftover;
 
         return $shares;
     }
