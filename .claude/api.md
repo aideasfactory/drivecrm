@@ -7436,7 +7436,7 @@ Pay-in-full figures for one of the learner's packages or an open short-notice of
 }
 ```
 
-`total_pence` includes booking and digital fees (credit can pay all of it). The app has no discount codes today, so `discount_pence` is `0`; it is there so a discount (applied before credit) fits without a shape change. `use_credit` is `false` when the balance is `0` — show no credit offer, but still allow typing a code. Send `credit_to_apply_pence` as `expected_credit_pence` when booking. Weekly has no preview: credit is pay-in-full only.
+`total_pence` includes booking and digital fees (credit can pay all of it). The app has no discount codes today, so `discount_pence` is `0`; it is there so a discount (applied before credit) fits without a shape change. `use_credit` is `false` when the balance is `0` — show no credit offer, but still allow typing a code. Send `credit_to_apply_pence` as `expected_credit_pence` when booking. Weekly has no preview: credit is pay-in-full only. Credit never leaves less than Stripe's 30p card minimum to pay: if it would, less credit is applied so the card pays exactly 30p (e.g. £50.10 total, £50 balance → £49.80 credit, £0.30 by card).
 
 **Errors:** `422` validation, package not available, or offer no longer available.
 
