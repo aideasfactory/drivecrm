@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions\Calendar;
 
 use App\Actions\Package\FindOrCreateOneOffPackageAction;
+use App\Actions\Shared\LogActivityAction;
 use App\Enums\SlotOfferStatus;
 use App\Models\CalendarItem;
 use App\Models\Instructor;
@@ -12,7 +13,9 @@ use App\Models\Package;
 use App\Models\SlotOffer;
 use App\Models\Student;
 use App\Services\PushNotificationService;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class CreateSlotOfferAction
@@ -20,6 +23,7 @@ class CreateSlotOfferAction
     public function __construct(
         protected FindOrCreateOneOffPackageAction $findOrCreateOneOffPackage,
         protected PushNotificationService $pushNotificationService,
+        protected LogActivityAction $logActivity,
     ) {}
 
     /**
@@ -85,7 +89,16 @@ class CreateSlotOfferAction
             return $offer->load(['package', 'calendarItem.calendar']);
         });
 
-        $notifiedCount = $this->notifyStudents($instructor, $offer);
+        $students = Student::query()
+            ->where('instructor_id', $instructor->id)
+            ->where('status', 'active')
+            ->with('user')
+            ->get();
+
+        $pushedStudentIds = $this->notifyStudents($students, $offer);
+        $notifiedCount = count($pushedStudentIds);
+
+        $this->logOfferActivity($instructor, $offer, $students, $pushedStudentIds);
 
         return [
             'offer' => $offer,
@@ -118,7 +131,11 @@ class CreateSlotOfferAction
         return ($this->findOrCreateOneOffPackage)($instructor, $package->lesson_price_pence, $package->isVisibleToPupils());
     }
 
-    private function notifyStudents(Instructor $instructor, SlotOffer $offer): int
+    /**
+     * @param  Collection<int, Student>  $students
+     * @return array<int, int> IDs of students a push notification was queued for
+     */
+    private function notifyStudents(Collection $students, SlotOffer $offer): array
     {
         $date = $offer->calendarItem?->calendar?->date?->format('j M Y');
         $start = $offer->calendarItem?->start_time
@@ -139,26 +156,102 @@ class CreateSlotOfferAction
             'calendar_item_id' => $offer->calendar_item_id,
         ];
 
-        $count = 0;
+        $pushedStudentIds = [];
 
-        Student::query()
-            ->where('instructor_id', $instructor->id)
-            ->where('status', 'active')
-            ->with('user')
-            ->get()
-            ->each(function (Student $student) use ($body, $data, &$count): void {
-                $notification = $this->pushNotificationService->queueIfHasToken(
-                    $student->user,
-                    'Short Notice Lesson Available',
-                    $body,
-                    $data,
+        $students->each(function (Student $student) use ($body, $data, &$pushedStudentIds): void {
+            $notification = $this->pushNotificationService->queueIfHasToken(
+                $student->user,
+                'Short Notice Lesson Available',
+                $body,
+                $data,
+            );
+
+            if ($notification) {
+                $pushedStudentIds[] = $student->id;
+            }
+        });
+
+        return $pushedStudentIds;
+    }
+
+    /**
+     * Record the offer on the instructor's activity feed and on each pupil it was sent to.
+     *
+     * @param  Collection<int, Student>  $students
+     * @param  array<int, int>  $pushedStudentIds
+     */
+    private function logOfferActivity(Instructor $instructor, SlotOffer $offer, Collection $students, array $pushedStudentIds): void
+    {
+        try {
+            $date = $offer->calendarItem?->calendar?->date?->format('j M Y');
+            $start = $offer->calendarItem?->start_time
+                ? substr((string) $offer->calendarItem->start_time, 0, 5)
+                : null;
+            $end = $offer->calendarItem?->end_time
+                ? substr((string) $offer->calendarItem->end_time, 0, 5)
+                : null;
+
+            $slot = trim(($date ?? '').($start ? " {$start}" : '').($end ? "–{$end}" : ''));
+            $slot = $slot !== '' ? $slot : "slot #{$offer->calendar_item_id}";
+
+            $price = $offer->package?->lesson_price_pence !== null
+                ? '£'.number_format($offer->package->lesson_price_pence / 100, 2)
+                : null;
+            $priceSuffix = $price ? " ({$price})" : '';
+
+            $instructorName = $instructor->user?->name ?? "Instructor #{$instructor->id}";
+            $pupilCount = $students->count();
+            $pupilNames = $students
+                ->map(fn (Student $student): string => trim(($student->first_name ?? '').' '.($student->surname ?? '')))
+                ->filter()
+                ->implode(', ');
+
+            $metadata = [
+                'type' => 'slot_offer',
+                'slot_offer_id' => $offer->id,
+                'instructor_id' => $instructor->id,
+                'calendar_item_id' => $offer->calendar_item_id,
+                'package_id' => $offer->package_id,
+                'lesson_price_pence' => $offer->package?->lesson_price_pence,
+                'date' => $offer->calendarItem?->calendar?->date?->toDateString(),
+                'start_time' => $start,
+                'end_time' => $end,
+                'offer_message' => $offer->message,
+            ];
+
+            ($this->logActivity)(
+                $instructor,
+                "Short-notice slot offered for {$slot}{$priceSuffix} to {$pupilCount} pupil(s)"
+                    .($pupilNames !== '' ? ": {$pupilNames}" : '')
+                    .' — push notification sent to '.count($pushedStudentIds),
+                'booking',
+                array_merge($metadata, [
+                    'student_ids' => $students->pluck('id')->all(),
+                    'pushed_student_ids' => $pushedStudentIds,
+                ]),
+                "Offered short-notice slot {$slot} to {$pupilCount} pupil(s)",
+            );
+
+            $students->each(function (Student $student) use ($slot, $priceSuffix, $instructorName, $metadata, $pushedStudentIds): void {
+                $pushed = in_array($student->id, $pushedStudentIds, true);
+
+                ($this->logActivity)(
+                    $student,
+                    "Short-notice slot offered by {$instructorName} for {$slot}{$priceSuffix}"
+                        .($pushed ? ' — push notification sent' : ' — no push notification (no device token)'),
+                    'booking',
+                    array_merge($metadata, [
+                        'push_sent' => $pushed,
+                    ]),
+                    "Short-notice slot offered: {$slot}",
                 );
-
-                if ($notification) {
-                    $count++;
-                }
             });
-
-        return $count;
+        } catch (\Exception $e) {
+            Log::error('Failed to log slot offer activity', [
+                'slot_offer_id' => $offer->id,
+                'instructor_id' => $instructor->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 }
