@@ -40,6 +40,11 @@ class RebookBankedLessonAction
      * relative to its new time, so `lessons:send-invoices` invoices it as
      * normal before the lesson.
      *
+     * The lesson given only names the booking: the one actually rebooked is
+     * that booking's best lesson waiting with the same instructor (paid first,
+     * then oldest), so a paid lesson always comes back before unpaid ones.
+     * The returned lesson may therefore not be the one passed in.
+     *
      * @throws ValidationException When the lesson isn't banked or the time isn't free
      */
     public function __invoke(Lesson $lesson, string $date, string $startTime, string $endTime, User $actor): Lesson
@@ -59,6 +64,8 @@ class RebookBankedLessonAction
                 'lesson' => 'This lesson has no instructor to rebook it with.',
             ]);
         }
+
+        $lesson = $this->nextLessonToRebook($lesson);
 
         $date = Carbon::parse($date)->format('Y-m-d');
 
@@ -114,6 +121,26 @@ class RebookBankedLessonAction
         $this->recordAndNotify($lesson, $actor);
 
         return $lesson;
+    }
+
+    /**
+     * The lesson to rebook in place of `$lesson`: from the same booking and
+     * instructor, paid lessons before unpaid ones, then the oldest first.
+     * Falls back to `$lesson` itself.
+     */
+    protected function nextLessonToRebook(Lesson $lesson): Lesson
+    {
+        $nextLesson = Lesson::query()
+            ->banked()
+            ->where('order_id', $lesson->order_id)
+            ->where('instructor_id', $lesson->instructor_id)
+            ->with(['order.student.user', 'order.instructor.user', 'lessonPayment'])
+            ->orderBy('id')
+            ->get()
+            ->sortBy(fn (Lesson $candidate): int => $candidate->isPaid() ? 0 : 1)
+            ->first();
+
+        return $nextLesson ?? $lesson;
     }
 
     /**
