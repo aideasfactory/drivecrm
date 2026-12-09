@@ -553,7 +553,7 @@ final class EmailTemplateCatalog
     private static function sharedDefinitions(): array
     {
         return [
-            self::entry(EmailTemplateKey::SharedNewMessage, 'New in-app message', EmailTemplateAudience::Both->value, 'Sent to an instructor or learner when they receive a new in-app message.', [
+            self::entry(EmailTemplateKey::SharedNewMessage, 'New in-app message', EmailTemplateAudience::Both->value, 'Sent when a new in-app message is received in a head office (support) conversation. Not sent for instructor/learner or broadcast messages.', [
                 'recipient_name' => 'Recipient name',
                 'sender_name' => 'Sender name',
                 'message_excerpt' => 'Short excerpt of the message',
