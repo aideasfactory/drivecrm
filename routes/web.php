@@ -301,10 +301,13 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
     // Gift Vouchers (same access as Discount Codes; manual credit is owner-only)
     Route::get('/gift-vouchers', [GiftVoucherController::class, 'index'])
         ->name('gift-vouchers.index');
-    Route::get('/gift-vouchers/learners/{student}/credit', [GiftVoucherController::class, 'learnerCredit'])
+    // A learner's credit, read-only, for all owners incl. restricted owners
+    // (bookings team). Under pupils/ so RestrictOwnerAccess lets restricted
+    // owners in and RestrictInstructor keeps instructors out.
+    Route::get('/pupils/{student}/gift-credit', [GiftVoucherController::class, 'learnerCredit'])
         ->middleware(EnsureOwner::class)
         ->whereNumber('student')
-        ->name('gift-vouchers.learner-credit');
+        ->name('pupils.gift-credit');
     Route::post('/gift-vouchers/learners/{student}/credit', [GiftVoucherController::class, 'addCredit'])
         ->middleware(EnsureOwner::class)
         ->whereNumber('student')

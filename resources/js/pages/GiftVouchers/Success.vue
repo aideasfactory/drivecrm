@@ -2,7 +2,8 @@
 import { Head } from '@inertiajs/vue3'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { CheckCircle2, Clock } from 'lucide-vue-next'
+import { CheckCircle2, Clock, Gift, Mail, SearchX, Smartphone, Sparkles } from 'lucide-vue-next'
+import FestiveVoucher from '@/components/GiftVouchers/FestiveVoucher.vue'
 
 defineProps<{
     appName: string
@@ -17,37 +18,83 @@ defineProps<{
 </script>
 
 <template>
-    <div class="min-h-screen bg-gradient-to-b from-background to-muted">
+    <div class="min-h-screen bg-gradient-to-b from-red-50 via-background to-muted dark:from-red-950/30">
         <Head title="Thank you" />
 
-        <div class="mx-auto max-w-xl px-4 py-16 sm:px-6">
+        <div class="mx-auto flex max-w-xl flex-col gap-8 px-4 py-12 sm:px-6 lg:py-16">
+            <header class="flex flex-col items-center gap-4 text-center">
+                <span
+                    class="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-white shadow-sm"
+                >
+                    <Sparkles class="h-3.5 w-3.5 text-amber-200" />
+                    {{ paid ? 'Gift sorted' : 'Nearly there' }}
+                </span>
+                <h1 class="text-4xl font-bold tracking-tight">
+                    {{ paid ? 'Thank you!' : found ? 'Confirming your payment' : 'We could not find this purchase' }}
+                </h1>
+            </header>
+
+            <!-- Paid: the voucher is on its way -->
+            <FestiveVoucher v-if="paid">
+                <div class="flex flex-col gap-4">
+                    <div>
+                        <p class="text-xs font-semibold uppercase tracking-widest text-white/75">{{ appName }} gift voucher</p>
+                        <p class="mt-1 text-5xl font-extrabold tabular-nums tracking-tight">{{ amount }}</p>
+                        <p class="mt-1 text-sm text-white/80">of driving lessons</p>
+                    </div>
+                    <div class="flex items-start gap-2 rounded-lg bg-white/15 px-4 py-3 text-sm">
+                        <CheckCircle2 class="mt-0.5 h-4 w-4 shrink-0 text-amber-200" />
+                        <p>
+                            Emailed to <span class="font-semibold break-all">{{ sentTo }}</span>
+                        </p>
+                    </div>
+                </div>
+            </FestiveVoucher>
+
             <Card>
                 <CardHeader>
                     <CardTitle class="flex items-center gap-2">
-                        <CheckCircle2 v-if="paid" class="h-6 w-6 text-green-600" />
-                        <Clock v-else class="h-6 w-6 text-muted-foreground" />
-                        {{ paid ? 'Thank you — your gift voucher is on its way' : found ? 'Payment is being confirmed' : 'We could not find this purchase' }}
+                        <Gift v-if="paid" class="h-5 w-5 text-red-600" />
+                        <Clock v-else-if="found" class="h-5 w-5 text-muted-foreground" />
+                        <SearchX v-else class="h-5 w-5 text-muted-foreground" />
+                        {{ paid ? 'What happens next' : found ? 'Stripe is still confirming' : 'Nothing to worry about yet' }}
                     </CardTitle>
                 </CardHeader>
-                <CardContent class="space-y-4 text-sm">
+                <CardContent class="flex flex-col gap-4 text-sm">
                     <template v-if="paid">
-                        <p>
-                            Your {{ amount }} {{ appName }} gift voucher has been emailed to
-                            <span class="font-medium">{{ sentTo }}</span>.
-                        </p>
-                        <p v-if="isGift">We've also sent a receipt to {{ buyerEmail }}.</p>
+                        <div class="flex items-start gap-3">
+                            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600 dark:bg-red-950/50 dark:text-red-300">
+                                <Mail class="h-4 w-4" />
+                            </div>
+                            <p class="text-muted-foreground">
+                                <span class="font-medium text-foreground">Check the inbox.</span>
+                                The voucher email has the code and how to use it. It can be forwarded or printed.
+                                <template v-if="isGift"> We've also sent a receipt to {{ buyerEmail }}.</template>
+                            </p>
+                        </div>
+                        <div class="flex items-start gap-3">
+                            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600 dark:bg-red-950/50 dark:text-red-300">
+                                <Smartphone class="h-4 w-4" />
+                            </div>
+                            <p class="text-muted-foreground">
+                                <span class="font-medium text-foreground">Redeem it when booking.</span>
+                                The code adds credit to their {{ appName }} account, online or in the app. It never expires.
+                            </p>
+                        </div>
                     </template>
-                    <template v-else-if="found">
-                        <p>
-                            Stripe is still confirming your payment. As soon as it's confirmed the voucher is emailed
-                            to {{ sentTo }} — you don't need to stay on this page or pay again.
-                        </p>
-                    </template>
-                    <template v-else>
-                        <p>If you were charged, the voucher will still be emailed once Stripe confirms the payment.</p>
-                    </template>
+                    <p v-else-if="found" class="text-muted-foreground">
+                        As soon as Stripe confirms your payment, the voucher is emailed to
+                        <span class="font-medium text-foreground break-all">{{ sentTo }}</span>. You don't need to stay
+                        on this page or pay again.
+                    </p>
+                    <p v-else class="text-muted-foreground">
+                        If you were charged, the voucher will still be emailed once Stripe confirms the payment.
+                    </p>
 
-                    <Button as="a" :href="buyUrl" variant="outline">Buy another voucher</Button>
+                    <Button as="a" :href="buyUrl" variant="outline" class="mt-2 w-full sm:w-fit">
+                        <Gift class="h-4 w-4" />
+                        Buy another voucher
+                    </Button>
                 </CardContent>
             </Card>
         </div>

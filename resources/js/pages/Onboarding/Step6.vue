@@ -247,125 +247,135 @@
                     </CardContent>
                   </Card>
 
-                  <!-- Discount Code -->
-                  <div>
-                    <h3 class="text-lg font-semibold mb-4">Discount code</h3>
-
-                    <div
-                      v-if="discount"
-                      class="flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div class="flex min-w-0 items-start gap-3">
-                        <BadgeCheck class="mt-0.5 h-5 w-5 shrink-0 text-green-600" />
-                        <div class="min-w-0">
-                          <p class="font-medium">Code applied</p>
-                          <p class="text-sm text-muted-foreground">
-                            {{ discount.code || discount.label }} &mdash; {{ discount.summary }}<template v-if="pricing?.breakdown?.discount"> ({{ pricing.breakdown.discount }})</template>
-                          </p>
-                        </div>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        class="w-full cursor-pointer sm:w-auto min-w-[110px]"
-                        :disabled="removingDiscount || form.processing"
-                        @click="removeDiscountCode"
-                      >
-                        <Spinner v-if="removingDiscount" class="mr-2 h-4 w-4 animate-spin" />
-                        <X v-else class="mr-2 h-4 w-4" />
-                        Remove
-                      </Button>
-                    </div>
-
-                    <div v-else>
-                      <div class="flex flex-col gap-3 sm:flex-row">
-                        <Input
-                          v-model="discountForm.code"
-                          type="text"
-                          placeholder="Enter discount code"
-                          autocomplete="off"
-                          class="uppercase sm:max-w-xs"
-                          :aria-invalid="!!discountForm.errors.code"
-                          @keydown.enter.prevent="applyDiscountCode"
-                        />
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          class="w-full cursor-pointer sm:w-auto min-w-[100px]"
-                          :disabled="discountForm.processing || form.processing || !discountForm.code.trim()"
-                          @click="applyDiscountCode"
-                        >
-                          <Spinner v-if="discountForm.processing" class="mr-2 h-4 w-4 animate-spin" />
-                          <Tag v-else class="mr-2 h-4 w-4" />
-                          Apply
-                        </Button>
-                      </div>
-                      <p v-if="discountForm.errors.code" class="mt-2 text-sm text-destructive">
-                        {{ discountForm.errors.code }}
+                  <!-- Discount code + gift voucher (GV-06/GV-28: voucher for learner checkouts only; pay in full applies it, weekly claims it to the balance) -->
+                  <div class="rounded-lg border p-4 sm:p-5">
+                    <div class="mb-4">
+                      <h3 class="text-base font-semibold">Have a code?</h3>
+                      <p class="text-sm text-muted-foreground">
+                        {{ staffBooking ? 'Add a discount code before sending the payment link.' : 'Add a discount code or gift voucher before you pay.' }}
                       </p>
                     </div>
-                  </div>
 
-                  <!-- Gift voucher (GV-06/GV-28): learner checkouts only; pay in full applies it, weekly claims it to the balance -->
-                  <div v-if="!staffBooking">
-                    <h3 class="text-lg font-semibold mb-4">Gift voucher</h3>
+                    <div class="grid grid-cols-1 gap-5" :class="{ 'sm:grid-cols-2': !staffBooking }">
+                      <!-- Discount code -->
+                      <div class="min-w-0 space-y-2">
+                        <Label for="discount_code" class="flex items-center gap-1.5">
+                          <Tag class="h-4 w-4 text-muted-foreground" />
+                          Discount code
+                        </Label>
 
-                    <div
-                      v-if="giftVoucher"
-                      class="flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div class="flex min-w-0 items-start gap-3">
-                        <Gift class="mt-0.5 h-5 w-5 shrink-0 text-green-600" />
-                        <div class="min-w-0">
-                          <p class="font-medium">Voucher {{ giftVoucher.code }} applied</p>
-                          <p class="text-sm text-muted-foreground">
-                            <template v-if="form.payment_mode === 'weekly'">
-                              {{ giftVoucher.value }} will be added to your gift credit balance to spend in the app. Credit can't pay weekly; choose Pay in full to use it on this booking.
-                            </template>
-                            <template v-else>{{ giftVoucher.value }} goes towards this booking.</template>
-                          </p>
+                        <div v-if="discount" class="flex items-center gap-3 rounded-md border bg-muted/40 px-3 py-2">
+                          <BadgeCheck class="h-4 w-4 shrink-0 text-green-600" />
+                          <div class="min-w-0 flex-1">
+                            <p class="truncate text-sm font-medium">{{ discount.code || discount.label }}</p>
+                            <p class="text-xs text-muted-foreground">
+                              {{ discount.summary }}<template v-if="pricing?.breakdown?.discount"> ({{ pricing.breakdown.discount }})</template>
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            class="shrink-0 cursor-pointer"
+                            aria-label="Remove discount code"
+                            :disabled="removingDiscount || form.processing"
+                            @click="removeDiscountCode"
+                          >
+                            <Spinner v-if="removingDiscount" class="h-4 w-4 animate-spin" />
+                            <X v-else class="h-4 w-4" />
+                          </Button>
                         </div>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        class="w-full cursor-pointer sm:w-auto min-w-[110px]"
-                        :disabled="removingVoucher || form.processing"
-                        @click="removeGiftVoucher"
-                      >
-                        <Spinner v-if="removingVoucher" class="mr-2 h-4 w-4 animate-spin" />
-                        <X v-else class="mr-2 h-4 w-4" />
-                        Remove
-                      </Button>
-                    </div>
 
-                    <div v-else>
-                      <div class="flex flex-col gap-3 sm:flex-row">
-                        <Input
-                          v-model="voucherForm.voucher_code"
-                          type="text"
-                          placeholder="Enter 8-character voucher code"
-                          autocomplete="off"
-                          maxlength="12"
-                          class="uppercase sm:max-w-xs"
-                          :aria-invalid="!!voucherForm.errors.voucher_code"
-                          @keydown.enter.prevent="applyGiftVoucher"
-                        />
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          class="w-full cursor-pointer sm:w-auto min-w-[100px]"
-                          :disabled="voucherForm.processing || form.processing || !voucherForm.voucher_code.trim()"
-                          @click="applyGiftVoucher"
-                        >
-                          <Spinner v-if="voucherForm.processing" class="mr-2 h-4 w-4 animate-spin" />
-                          <Gift v-else class="mr-2 h-4 w-4" />
-                          Apply
-                        </Button>
+                        <template v-else>
+                          <div class="flex gap-2">
+                            <Input
+                              id="discount_code"
+                              v-model="discountForm.code"
+                              type="text"
+                              placeholder="Enter code"
+                              autocomplete="off"
+                              class="min-w-0 flex-1 uppercase placeholder:normal-case"
+                              :aria-invalid="!!discountForm.errors.code"
+                              @keydown.enter.prevent="applyDiscountCode"
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              class="shrink-0 cursor-pointer min-w-[88px]"
+                              :disabled="discountForm.processing || form.processing || !discountForm.code.trim()"
+                              @click="applyDiscountCode"
+                            >
+                              <Spinner v-if="discountForm.processing" class="h-4 w-4 animate-spin" />
+                              Apply
+                            </Button>
+                          </div>
+                          <p v-if="discountForm.errors.code" class="text-sm text-destructive">
+                            {{ discountForm.errors.code }}
+                          </p>
+                        </template>
                       </div>
-                      <p v-if="voucherForm.errors.voucher_code" class="mt-2 text-sm text-destructive">
-                        {{ voucherForm.errors.voucher_code }}
-                      </p>
+
+                      <!-- Gift voucher -->
+                      <div v-if="!staffBooking" class="min-w-0 space-y-2">
+                        <Label for="voucher_code" class="flex items-center gap-1.5">
+                          <Gift class="h-4 w-4 text-muted-foreground" />
+                          Gift voucher
+                        </Label>
+
+                        <div v-if="giftVoucher" class="flex items-center gap-3 rounded-md border bg-muted/40 px-3 py-2">
+                          <BadgeCheck class="h-4 w-4 shrink-0 text-green-600" />
+                          <div class="min-w-0 flex-1">
+                            <p class="truncate text-sm font-medium">{{ giftVoucher.code }} &middot; {{ giftVoucher.value }}</p>
+                            <p class="text-xs text-muted-foreground">
+                              <template v-if="form.payment_mode === 'weekly'">
+                                Added to your credit to spend in the app. Choose Pay in full to use it on this booking.
+                              </template>
+                              <template v-else>Goes towards this booking.</template>
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            class="shrink-0 cursor-pointer"
+                            aria-label="Remove gift voucher"
+                            :disabled="removingVoucher || form.processing"
+                            @click="removeGiftVoucher"
+                          >
+                            <Spinner v-if="removingVoucher" class="h-4 w-4 animate-spin" />
+                            <X v-else class="h-4 w-4" />
+                          </Button>
+                        </div>
+
+                        <template v-else>
+                          <div class="flex gap-2">
+                            <Input
+                              id="voucher_code"
+                              v-model="voucherForm.voucher_code"
+                              type="text"
+                              placeholder="8-character code"
+                              autocomplete="off"
+                              maxlength="12"
+                              class="min-w-0 flex-1 uppercase placeholder:normal-case"
+                              :aria-invalid="!!voucherForm.errors.voucher_code"
+                              @keydown.enter.prevent="applyGiftVoucher"
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              class="shrink-0 cursor-pointer min-w-[88px]"
+                              :disabled="voucherForm.processing || form.processing || !voucherForm.voucher_code.trim()"
+                              @click="applyGiftVoucher"
+                            >
+                              <Spinner v-if="voucherForm.processing" class="h-4 w-4 animate-spin" />
+                              Apply
+                            </Button>
+                          </div>
+                          <p v-if="voucherForm.errors.voucher_code" class="text-sm text-destructive">
+                            {{ voucherForm.errors.voucher_code }}
+                          </p>
+                        </template>
+                      </div>
                     </div>
                   </div>
 
@@ -432,6 +442,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { Spinner } from '@/components/ui/spinner'
 import OnboardingHeader from '@/components/Onboarding/OnboardingHeader.vue'

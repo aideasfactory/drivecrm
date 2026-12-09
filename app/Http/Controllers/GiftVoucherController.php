@@ -128,8 +128,10 @@ class GiftVoucherController extends Controller
     }
 
     /**
-     * A learner's credit balance and full history, for the pupil profile.
-     * Owners only: instructors can reach pupil pages but never see credit.
+     * A learner's credit balance and full history, for the pupil profile
+     * (GV-10, GV-20). All owners, restricted owners (bookings team) included,
+     * can view it; only full-access owners can add credit (GV-31).
+     * Instructors never see credit.
      */
     public function learnerCredit(Request $request, Student $student): JsonResponse
     {
@@ -140,7 +142,7 @@ class GiftVoucherController extends Controller
         return response()->json([
             'balance_pence' => (int) $account->available_pence,
             'reserved_pence' => (int) $account->reserved_pence,
-            'can_add_credit' => $request->user()->isOwner(),
+            'can_add_credit' => $request->user()->hasFullOwnerAccess(),
             'history' => $this->learnerCreditService->getHistory($student, learnerFacing: false, limit: 200)
                 ->map(fn (LearnerCreditEntry $entry): array => $this->presentEntry($entry))
                 ->values(),

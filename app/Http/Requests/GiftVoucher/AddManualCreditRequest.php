@@ -9,11 +9,13 @@ use Illuminate\Foundation\Http\FormRequest;
 class AddManualCreditRequest extends FormRequest
 {
     /**
-     * GV-31: owners only. Also enforced by the EnsureOwner route middleware.
+     * GV-31: full-access owners only. Restricted owners (bookings team) can
+     * view a learner's credit but not add to it; RestrictOwnerAccess also
+     * keeps them off this gift-vouchers route.
      */
     public function authorize(): bool
     {
-        return $this->user()?->isOwner() === true;
+        return $this->user()?->hasFullOwnerAccess() === true;
     }
 
     /**

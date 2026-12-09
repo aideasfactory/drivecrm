@@ -4,23 +4,23 @@
 
     <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <!-- Left Sidebar -->
-        <div class="lg:col-span-1 order-2 lg:order-1">
+        <!-- Left Sidebar (gift voucher promo on top, desktop) -->
+        <div class="lg:col-span-1 order-2 lg:order-1 flex flex-col gap-6">
+          <GiftVoucherPromoCard class="hidden lg:block" />
           <OnboardingLeftSidebar />
         </div>
 
         <!-- Main Form -->
-        <div class="lg:col-span-2 order-1 lg:order-2">
+        <div class="lg:col-span-2 order-1 lg:order-2 flex flex-col gap-6">
+          <!-- Gift voucher promo above the form on mobile, where the sidebar sits below -->
+          <GiftVoucherPromoCard class="lg:hidden" />
+
           <Card>
             <CardHeader>
               <CardTitle class="text-3xl">Let's get to know you</CardTitle>
               <CardDescription class="text-lg">
                 We'll send confirmations and your resume link to this email.
               </CardDescription>
-              <p class="text-sm text-muted-foreground">
-                Buying for someone else?
-                <a :href="giftVoucherPage().url" class="font-medium text-primary underline">Give a gift voucher</a>
-              </p>
             </CardHeader>
 
             <CardContent>
@@ -256,7 +256,7 @@ import {
   Info,
   ArrowRight
 } from 'lucide-vue-next'
-import { show as giftVoucherPage } from '@/routes/gift-vouchers'
+import GiftVoucherPromoCard from '@/components/GiftVouchers/GiftVoucherPromoCard.vue'
 import {
   focusFirstError,
   toE164Phone,

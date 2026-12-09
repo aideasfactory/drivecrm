@@ -1148,9 +1148,6 @@ class StripeService
     }
 
     /**
-     * Get the raw Stripe client for advanced operations.
-     */
-    /**
      * Check a gift voucher Stripe Price: it must be an active, one-off GBP
      * price for exactly the voucher amount, so the page shows what Stripe charges.
      */
@@ -1244,6 +1241,43 @@ class StripeService
         }
     }
 
+    /**
+     * The live (not failed or cancelled) refunds Stripe holds for one gift
+     * voucher, matched by the `gift_voucher_id` metadata set when refunding.
+     * Read-only. Returns null when Stripe cannot be reached, so callers can
+     * refuse to refund rather than risk refunding twice.
+     *
+     * @return list<array{id: string, amount_pence: int, status: string}>|null
+     */
+    public function listGiftVoucherRefunds(string $paymentIntentId, int $giftVoucherId): ?array
+    {
+        try {
+            $refunds = [];
+            $page = $this->stripe->refunds->all(['payment_intent' => $paymentIntentId, 'limit' => 100]);
+
+            foreach ($page->autoPagingIterator() as $refund) {
+                if ((string) ($refund->metadata['gift_voucher_id'] ?? '') !== (string) $giftVoucherId) {
+                    continue;
+                }
+
+                if (in_array($refund->status, ['failed', 'canceled'], true)) {
+                    continue;
+                }
+
+                $refunds[] = ['id' => (string) $refund->id, 'amount_pence' => (int) $refund->amount, 'status' => (string) $refund->status];
+            }
+
+            return $refunds;
+        } catch (ApiErrorException $e) {
+            Log::error('Failed to list gift voucher refunds', ['payment_intent' => $paymentIntentId, 'gift_voucher_id' => $giftVoucherId, 'error' => $e->getMessage()]);
+
+            return null;
+        }
+    }
+
+    /**
+     * Get the raw Stripe client for advanced operations.
+     */
     public function getClient(): StripeClient
     {
         return $this->stripe;

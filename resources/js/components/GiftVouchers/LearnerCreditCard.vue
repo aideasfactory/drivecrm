@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/sonner'
 import { Gift, Plus } from 'lucide-vue-next'
-import { learnerCredit } from '@/routes/gift-vouchers'
+import { giftCredit } from '@/routes/pupils'
 import { store as storeLearnerCredit } from '@/routes/gift-vouchers/learner-credit'
 
 interface CreditEntry {
@@ -50,7 +50,7 @@ const formatDate = (date: string | null): string =>
 async function load(): Promise<void> {
     loading.value = true
     try {
-        const { data } = await axios.get(learnerCredit.url(props.studentId))
+        const { data } = await axios.get(giftCredit.url(props.studentId))
         balance.value = data.balance_pence
         reserved.value = data.reserved_pence
         canAddCredit.value = data.can_add_credit
