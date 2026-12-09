@@ -14,7 +14,7 @@ This document provides a comprehensive overview of the database structure for th
 - `ResourceWatch` → Tracks which resources a user has watched (user_id + resource_id, unique)
 - `StudentPickupPoint` → Pickup/drop-off locations per student (geocoded)
 - `StudentChecklistItem` → Progress tracking items per student (theory test, practical test, etc.)
-- `MockTestQuestion` → Theory test question bank (~2,923 questions across 4 categories)
+- `MockTestQuestion` → Theory test question bank. Pupils only get the 758 `Car` questions; Motorcycle/LGV-PCV/ADI rows are kept unused
 - `MockTest` → Student test session (score, pass/fail, timestamps)
 - `MockTestAnswer` → Individual answers per test (right/wrong, for category performance tracking)
 - `HazardPerceptionVideo` → Hazard perception video clips with categorisation, recap flag, and optional recap video; admin-uploaded to S3
@@ -75,7 +75,9 @@ Students (Many) ──── (0..1) Orders   [students.test_pass_guarantee_order
 
 Students (1) ──── (Many) StudentTests ──── (0..1) CalendarItems   [student_tests.calendar_item_id]
 InstructorFinances (Many) ──── (0..1) Students / (0..1) Lessons   [instructor_finances.student_id / lesson_id, import only]
+LessonDeletionRequests (Many) ──── (0..1) Lessons / Instructors / Students / Users   [lesson_id nulled when the lesson is deleted; one pending per lesson]
 ImportRuns (1) ──── (Many) ImportStagedRows   [temporary, emptied after each run]
+Students (1) ──── (Many) LearnerTermsAcceptances (Many) ──── (1) LearnerTermsVersions
 ```
 
 ---
@@ -184,6 +186,7 @@ Owner-only CRM screen at `/email-templates`. Staff can change wording only — r
 - `2026_10_14_103000_update_instructor_payment_received_email_to_lesson_fee` — `instructor.lesson_payment_received` drops the amount from the opening line and relabels "Amount: {{amount}}" as "Lesson fee: {{amount}}"; `{{amount}}` is now the lesson fee the instructor is paid (`lessons.amount_pence`), not the pupil's fee-inclusive total. No schema change.
 - `2026_10_15_160000_convert_email_template_blocks_to_editable_text` — replaces code-built block placeholders (`{{intro}}`, `{{payment_block}}`, `{{first_lesson_line}}`, `{{booked_for_line}}`, `{{pay_by_line}}`, `{{amount_label}}`, `{{refund_line}}`, `{{lesson_word}}`/`{{lesson_noun}}` in cancellations, `{{lesson_time_line}}`, `{{instructor_notes_block}}`, `{{payout_line}}`, `{{notes_block}}`, `{{lesson_when}}`, `{{lessons_block}}`, `{{lessons_line}}`) with equivalent editable text built from simple placeholders and `{{#if condition}}…{{else}}…{{/if}}` sections, in every text column of every row (default or staff-edited). Also rewrites `{{lesson_time}}` (feedback request) and `{{file_size}}` (year-end archive), whose values no longer carry surrounding brackets. `down()` reverses the conversion where the converted text is still intact. No schema change.
 - `2026_10_15_162422_split_email_template_cost_breakdown_into_placeholders` — replaces `{{cost_breakdown}}` (order confirmation, payment link, payment due soon, lesson payment reminder, lesson payment received) with editable lines built from `{{lesson_cost}}`, `{{booking_fee}}`, `{{digital_fee}}`, `{{guarantee_fee}}` and the `has_fees` / `guarantee_included_free` conditions, and `{{lesson_word}}` (learner + instructor bulk reschedule) with `{{#if multiple_lessons}}lessons{{else}}lesson{{/if}}`. Also fixes the learner bulk-reschedule singular grammar ("lesson has") where the default wording is intact. `down()` reverses it. No schema change.
+- `2026_11_17_180000_add_lesson_details_to_booking_email_templates` — in `learner.payment_link`, `learner.order_confirmation` and `learner.cash_booking_confirmed`, the "First lesson: {{first_lesson_date}}" line becomes a **Your lessons:** list from `{{lesson_details}}` (`Order::lessonDetailsList()`: date, start time, duration, instructor and the learner's default pickup point from `student_pickup_points`, per non-cancelled lesson with a date, so banked lessons are skipped; UK date and 24-hour time; missing parts omitted), falling back to the first-lesson line when empty. Only where the default line is intact. `down()` reverses it. No schema change.
 
 **Template syntax:** `{{placeholder}}` (case-insensitive, spaces and triple braces tolerated) and nestable `{{#if name}}…{{else}}…{{/if}}`. Unknown placeholders render blank, unknown conditions are false, unbalanced tags are dropped (`App\Mail\EmailTemplateInterpolator`). Available placeholders and conditions per template are declared in `EmailTemplateCatalog` and listed in the admin editor.
 
@@ -243,6 +246,10 @@ Organizational teams for grouping users. The default team is "Drive" (id=1). The
 | `settings` | json | NULLABLE | Team settings (lesson defaults, permissions, rules) |
 | `created_at` | timestamp | - | Record creation timestamp |
 | `updated_at` | timestamp | - | Record update timestamp |
+
+**Known `settings` keys (default team id=1):**
+- `default_lesson_duration_minutes` (int, seeded 60)
+- `low_availability` (object, optional — admin-editable in Settings → Low Availability): `{ "weeks": 4, "min_slots_per_week": 1 }`. An active, Stripe-connected instructor is flagged as low availability when any of the next `weeks` rolling 7-day weeks has fewer than `min_slots_per_week` diary slots added: `item_type = slot` that are open (`is_available = true`) or hold a lesson, so a fully booked week is not short (`GetWeeklyAvailableSlotsAction`). Defaults apply when the key is missing (`GetLowAvailabilitySettingsAction`).
 
 **Relationships:**
 - Has many `Users` (via `users.current_team_id`)
@@ -311,6 +318,10 @@ Extended profile for users with instructor role.
 | `rating` | float(3,2) | NULLABLE | Instructor rating (0.00-5.00) |
 | `transmission_type` | enum('manual', 'automatic') | NOT NULL | Vehicle transmission type |
 | `status` | varchar(50) | DEFAULT 'active' | Instructor status |
+| `merged_into_instructor_id` | bigint unsigned | NULLABLE, FK → instructors.id, NULL ON DELETE | Set when this (retired) profile was merged into another instructor account by `MergeInstructorAccountsAction`. Added 2026-11-19 |
+| `merged_by_user_id` | bigint unsigned | NULLABLE, FK → users.id, NULL ON DELETE | Owner who ran the merge (null when run from the `instructor:merge` console command) |
+| `merged_at` | timestamp | NULLABLE | When the merge ran. Non-null = merged away (status is also `archived`) |
+| `merged_original_email` | varchar(255) | NULLABLE | The login email this profile's user had before the merge rewrote it to `merged-instructor-{id}@deleted.invalid` |
 | `pdi_status` | varchar(50) | NULLABLE | PDI certification status |
 | `priority` | boolean | DEFAULT false | Priority listing flag |
 | `address` | text | NULLABLE | Instructor address (street/city) |
@@ -343,9 +354,11 @@ Extended profile for users with instructor role.
 - Has many `Orders`
 - Has many `Lessons`
 - Has many `Payouts`
+- Belongs to `Instructor` as `mergedInto` (`merged_into_instructor_id`) and to `User` as `mergedBy` (`merged_by_user_id`)
 
 **Business Logic:**
 - Instructors must complete Stripe onboarding before receiving payouts
+- **Account merge** (admin *Merge Instructors* page `/instructor-merges`, full-access owners only, or `php artisan instructor:merge`): `MergeInstructorAccountsAction` re-points every row the old profile/login owns onto the kept one in one transaction — `students`, `orders` + `lessons` (except orders with a paid-out lesson, which stay with their `payouts`), `packages`, `calendars`/`calendar_items` (old empty availability removed, shared days merged), `slot_offers`, `locations` (sectors the kept account already covers are dropped, their `import_mappings` re-pointed), `vehicles`, `instructor_finances`, `mileage_logs`, `student_tests`, `student_progress` (mapped onto the kept tracker; old `progress_categories` dropped), morphs (`activity_logs`, `contacts`, `notes`), `import_mappings` (entity `instructor`) and the login's user-id columns (`messages.from/to`, `notes.user_id`, `orders.booked_by_user_id`, `lessons.banked_by_user_id`, `lessons.cancelled_by_user_id`, `lesson_payments.alternative_payment_confirmed_by`, `support_ticket_archives`, `resource_watches`). No amount, Stripe id or payment status changes. The old profile is then archived with the `merged_*` columns set and its login locked (email rewritten, password randomised, tokens/sessions/push token removed). `GetInstructorMergeChecksAction` blocks merges whose old profile has a Stripe Connect account, HMRC data, year-end archives, unmappable progress, unsigned lessons tied to a paid-out order (checked even with `--leave-stripe`), a pending deletion, or is a `booking.instructor_ids` target, and merges where either side is archived or already merged. The checks run again inside the merge transaction after both instructor rows and both user rows are locked (id order) and reloaded; any blocker, or a warning set that differs from the one the owner acknowledged (`acknowledged_warnings_token`, a hash of the warning keys returned by preview), rolls the merge back.
 - Can create bespoke packages for their students
 - `app_onboarding_*` columns track the 5-step mobile app onboarding slider (progress only — the slides save data via existing endpoints). Distinct from Stripe `onboarding_complete`. No backfill: instructors existing before this feature start at step 0.
 
@@ -537,6 +550,7 @@ Individual lessons within an order. Each lesson represents a scheduled session w
 | `cancellation_reason` | text | NULLABLE | Free-text details the canceller added (required when the reason is `other`). Retained for history. Before 2026-10-19 this held the whole free-text reason |
 | `cancellation_reason_code` | varchar(50) | NULLABLE | Structured cancellation reason, cast to `App\Enums\LessonCancellationReason` (`pupil_request`, `pupil_unwell`, `pupil_no_show`, `pupil_stopped_lessons`, `instructor_unavailable`, `instructor_unwell`, `vehicle_problem`, `weather`, `other`, and system-only `banked_expired`). Each reason maps to who cancelled (pupil / instructor / other). NULL for lessons cancelled before 2026-10-19 |
 | `cancelled_at` | timestamp | NULLABLE | When the lesson was cancelled |
+| `cancelled_by_user_id` | bigint | NULLABLE, FK → users.id (nullOnDelete) | Owner who **deleted** a signed-off or past lesson that never took place (`CancelBookingAction::deleteSignedOffLesson`, `Lesson::cancelledBy()`). NULL for every other cancellation. Migration `2026_11_18_201937_add_cancelled_by_user_id_to_lessons_table` |
 | `provisional_at` | timestamp | NULLABLE, INDEX | Set when the lesson was booked as a **later week of a package** onto a time that already clashed with something in the instructor's diary (another lesson or hold, blocked-out time, a practical test). The lesson is booked anyway as its own diary item, stacked next to what it clashes with, and the DRIVE bookings team rearranges it with the pupil. Cleared when the lesson is moved, cancelled or marked confirmed from the Clashes report. NULL = not provisional |
 | `banked_at` | timestamp | NULLABLE, INDEX | Set when the lesson is **banked** ("Rebook later (keep in package)"): taken out of the diary without being cancelled, so the pupil keeps it in their booking at the price they paid. While set (and `status = pending`) `date`, `start_time`, `end_time` and `calendar_item_id` are NULL. Cleared when the lesson is rebooked. Migration `2026_10_27_115423_add_banked_columns_to_lessons_table` |
 | `banked_reason` | varchar(1100) | NULLABLE | Reason label plus any details given when banking (`LessonCancellationReason::describe`). Cleared on rebook |
@@ -562,6 +576,8 @@ Individual lessons within an order. Each lesson represents a scheduled session w
 - Belongs to one `CalendarItem` (optional - links to specific calendar slot)
 - Has one `LessonPayment`
 - Has one `Payout`
+- Has many `InstructorFinance` (`instructorFinances()`, via `instructor_finances.lesson_id`)
+- Has many `LessonDeletionRequest` (`deletionRequests()`); has one pending (`pendingDeletionRequest()`)
 
 **Enums:**
 - Status: `draft`, `pending`, `completed`, `cancelled`
@@ -575,7 +591,7 @@ Individual lessons within an order. Each lesson represents a scheduled session w
 - Links to calendar_item for slot availability tracking
 - Instructor gets paid after lesson is completed
 - **Paid driving tests** (`is_practical_test = true`): the instructor prices the test with one of their active 1-lesson packages or a one-off price (private One-Off Package). The order is `upfront`, `package_name = 'Driving test'`, held like any instructor booking and paid by payment link. The `practical_test` calendar item goes `draft` → `booked` on payment; if the hold expires (`ReleaseDraftCalendarItemsAction`) or the lesson is cancelled (`ReopenCancelledLessonSlotAction`) it goes back to a plain unpaid test (`status = NULL`, `is_available = false`), never to availability. The test pass guarantee is never added. Takes a `student_lesson_number` like any lesson
-- A booking (draft/reserved/booked lesson) can be cancelled from the instructor schedule: `status` → `cancelled`, `cancellation_reason` + `cancelled_at` set, and `calendar_item_id` nulled so the lesson is retained for history while its calendar slot goes back to open availability (`is_available = true`, `status = NULL`) for re-booking. `cancellation_reason_code` + `cancellation_reason` (details) are set from the reason picked. Cancelling **never** creates a `Payout`: every paid cancelled lesson is emailed to Head Office for review (reason, who cancelled, hours' notice, late flag when under `booking_payments.late_cancellation_hours`), who refund the pupil or pay the instructor by hand. Each cancelled lesson adds an instructor `notes` row starting `Cancelled/Refund review` or `Cancelled/Unpaid` (older notes may say `Cancelled/Refunded` or `Cancelled/Paid`). Cancellation never touches `completed` lessons or lessons with a `Payout`
+- A booking (draft/reserved/booked lesson) can be cancelled from the instructor schedule: `status` → `cancelled`, `cancellation_reason` + `cancelled_at` set, and `calendar_item_id` nulled so the lesson is retained for history while its calendar slot goes back to open availability (`is_available = true`, `status = NULL`) for re-booking. `cancellation_reason_code` + `cancellation_reason` (details) are set from the reason picked. Cancelling **never** creates a `Payout`: every paid cancelled lesson is emailed to Head Office for review (reason, who cancelled, hours' notice, late flag when under `booking_payments.late_cancellation_hours`), who refund the pupil or pay the instructor by hand. Each cancelled lesson adds an instructor `notes` row starting `Cancelled/Refund review` or `Cancelled/Unpaid` (older notes may say `Cancelled/Refunded` or `Cancelled/Paid`). Cancellation never touches `completed` lessons or lessons with a `Payout`. **Owner delete** (`POST /students/{student}/lessons/{lesson}/delete-signed-off`, `EnsureOwner`, `CancelBookingAction::deleteSignedOffLesson`): a `completed` or started `pending` lesson that never took place is cancelled as above (with `cancelled_by_user_id` set), its diary item deleted (not reopened), no pupil email, and an order with other signed-off lessons is marked `completed` instead of cancelled. **Refused** when Stripe money is tied to the lesson: any `Payout` (pending/paid/failed), or a card `lesson_payments` row that is `paid`/`refunded` (or an upfront order with no payment row). Cash, imported and alternative-method lessons are allowed
 - `summary` is written by the instructor at sign-off time; used by AI (AWS Bedrock Nova) to match against resource tags and recommend relevant videos/PDFs to the student
 - `mileage` is recorded by the instructor after the lesson is completed, via the schedule view
 - **Provisional lessons** (`provisional_at` set): `FlagProvisionalLessonsAction` flags a new booking's lessons whose diary item overlaps a blocker (`CalendarItem::blocksBooking()`) straight after the lessons are created (`CreateOrderFromApiAction`, `CreateOrderFromEnquiryAction`). Only the later booking is flagged; what it clashes with is never changed. `Lesson::isProvisional()` / `scopeProvisional()` only count open (`draft` / `pending`) lessons still in the diary. Moving the lesson (`UpdateCalendarItemAction`, single or with future lessons) clears it. Cancelling clears it and **deletes** the lesson's diary item (and travel block) when the booking created it (`created_by_hold = true`) instead of reopening it as availability. `ConfirmProvisionalLessonAction` (Clashes report "Mark confirmed") clears it. No status or payment change
@@ -1483,19 +1499,28 @@ Tracks which resources a user has marked as watched. Used to display "Watched" b
 
 ### 29. **discount_codes**
 
-UUID-based discount codes for the onboarding flow. Each code maps to a percentage tier (5%, 10%, 15%, or 20%) and can be shared via URL.
+Discount codes for the website onboarding flow, managed in Mission Control → Discount Codes. A learner types
+the `code` at onboarding step 6 (Apply / Remove), or a link `/onboarding?discount=<id>` pre-applies it.
+A code is either a percentage or a fixed £ amount off the **package price** (incl. any instructor uplift),
+never off the booking or digital fee. It comes off before the price is split into lessons, so lesson prices
+(and instructor payouts) carry the discount. Codes have no expiry or usage limit and are **never deleted**,
+only deactivated (`active = false`). One code per booking.
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
-| `id` | uuid | PRIMARY KEY | Unique identifier, used in onboarding URLs |
-| `label` | varchar(255) | NOT NULL | Human-readable label |
-| `percentage` | unsigned tinyint | NOT NULL | Discount percentage (5, 10, 15, or 20) |
-| `active` | boolean | DEFAULT true | Whether the code is currently usable |
+| `id` | uuid | PRIMARY KEY | Unique identifier, used in discount links |
+| `code` | varchar(32) | NULLABLE, UNIQUE | What learners type, stored upper case (e.g. `FEEDBACK10`). Null on old link-only codes |
+| `label` | varchar(255) | NOT NULL | Internal description |
+| `type` | varchar(20) | DEFAULT 'percentage' | `percentage` or `amount` (`App\Enums\DiscountType`) |
+| `percentage` | unsigned tinyint | NULLABLE | Percentage off the package price (1–100) when `type = percentage` |
+| `amount_pence` | unsigned int | NULLABLE | Pence off the package price when `type = amount` (capped at the package price) |
+| `active` | boolean | DEFAULT true | Inactive codes are rejected at step 6 and re-checked when the order is created |
 | `created_at` | timestamp | - | Record creation timestamp |
 | `updated_at` | timestamp | - | Record update timestamp |
 
 **Relationships:**
-- Has many `Orders` (via `orders.discount_code_id`)
+- Has many `Orders` (via `orders.discount_code_id`). A "use" = an order in `active`, `completed` or `cancelled`
+  (`DiscountCode::USED_ORDER_STATUSES`); pending/expired orders were never paid.
 
 ---
 
@@ -1504,7 +1529,9 @@ UUID-based discount codes for the onboarding flow. Each code maps to a percentag
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
 | `discount_code_id` | uuid | NULLABLE, FK → discount_codes.id (ON DELETE SET NULL) | Discount code used |
-| `discount_percentage` | unsigned tinyint | NULLABLE | Snapshot of discount percentage at time of order |
+| `discount_percentage` | unsigned tinyint | NULLABLE | Snapshot of discount percentage at time of order (null for £ codes) |
+| `discount_code` | varchar(255) | NULLABLE | Snapshot of the code used (or the label for link-only codes). Set on every discounted onboarding order since 2026-11-26 |
+| `discount_pence` | unsigned int | NULLABLE | Pence taken off the package price. `package_total_price_pence` is already net of it |
 
 ---
 
@@ -1533,13 +1560,13 @@ Customer feedback (2026-08-25) replaced postcode/transmission area pricing with 
 
 ### 30. **lesson_reminders**
 
-Idempotency/control table for scheduled reminder notifications (miles + payment-due). One row per `(lesson_id, type)` records that a given reminder has been dispatched, so the `reminders:send` scheduled command never sends the same reminder twice — even after downtime, the unique key guarantees at-most-once delivery. Audit history is still written separately to `activity_logs`; this table holds delivery *state* only.
+Idempotency/control table for scheduled reminder notifications (miles, payment-due and learner lesson-tomorrow). One row per `(lesson_id, type)` records that a given reminder has been dispatched, so the `reminders:send` scheduled command never sends the same reminder twice — even after downtime, the unique key guarantees at-most-once delivery. Audit history is still written separately to `activity_logs`; this table holds delivery *state* only.
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
 | `id` | bigint unsigned | PRIMARY KEY, AUTO_INCREMENT | Unique reminder identifier |
 | `lesson_id` | bigint unsigned | FOREIGN KEY (lessons.id), ON DELETE CASCADE | Lesson the reminder relates to |
-| `type` | varchar(255) | NOT NULL | Reminder type (`ReminderType` value): `miles_start`, `miles_end`, `payment_due_48h` |
+| `type` | varchar(255) | NOT NULL | Reminder type (`ReminderType` value): `miles_start`, `miles_end`, `payment_due_48h`, `lesson_day_before` |
 | `sent_at` | timestamp | NULLABLE | When the reminder delivery was queued |
 | `created_at` | timestamp | - | Record creation timestamp |
 | `updated_at` | timestamp | - | Record update timestamp |
@@ -1553,11 +1580,12 @@ Idempotency/control table for scheduled reminder notifications (miles + payment-
 - `Lesson` has many `LessonReminder` (via `lessons.reminders()`)
 
 **Enums:**
-- Type (`App\Enums\ReminderType`): `miles_start`, `miles_end`, `payment_due_48h`
+- Type (`App\Enums\ReminderType`): `miles_start`, `miles_end`, `payment_due_48h`, `lesson_day_before`
 
 **Business Logic:**
 - Written by the `SendMilesReminderAction` / `SendPaymentReminderAction` after a delivery is queued (`updateOrCreate` keyed on `lesson_id` + `type`).
 - The scheduled command (`reminders:send`, every 5 minutes) matches due candidates via `whereDoesntHave('reminders', type=…)` so existing rows suppress repeats.
+- `lesson_day_before` is written by `SendLessonDayBeforeReminderAction` (command `reminders:lesson-day-before`) in the same transaction as the learner's queued push, with the lesson row locked. Unlike the other types it only suppresses repeats while `sent_at` is on/after UK midnight at the start of the day before the lesson's current date, so a lesson moved to another day is reminded again (the row's `sent_at` is updated). No schema change: the existing unique `(lesson_id, type)` row is reused.
 
 ---
 
@@ -1598,6 +1626,50 @@ In-app account deletion with a 30-day grace period (App Store Guideline 5.1.1(v)
 - Processing **anonymises** rather than deletes (users.id cascades would destroy lesson/payment history other parties need): scrubs user name/email/password/push token, revokes all Sanctum tokens, scrubs profile PII (student contact fields; instructor bio/phone/address/pin/nino/utr/vrn etc.), detaches an instructor's students (`students.instructor_id = null`), then sets `status = completed`.
 - **Staff instructor delete** (CRM Delete Instructor, owner only, `ScheduleInstructorDeletionAction`): creates a request due in 30 days with `requested_by_user_id` set (or takes over the user's own pending request, keeping its date), stores `previous_instructor_status`, sets the instructor `suspended` (out of public booking search), revokes Sanctum tokens and web sessions, sends no email. While such a request is pending the user cannot log in (API `LoginAction` + web Fortify). The owner can cancel from the instructor page (`CancelInstructorDeletionAction`): request `cancelled`, status restored if still `suspended`, no email. Upcoming lessons are left as they are (the CRM only warns with a count). The nightly command processes it like any other request (status → `archived`, pupils unassigned).
 - Distinct from **staff learner-profile delete** (`DeleteStudentAction`): that soft-deletes the `students` row and locks the login so duplicates disappear from CRM lists, but it does not scrub historical student names on invoices.
+
+---
+
+### 31a. **lesson_deletion_requests**
+
+An instructor's request to **permanently delete** a past lesson logged by mistake (duplicate, or never happened). Owners and the bookings team (restricted owners) approve or reject it on the CRM page **Instructors → Lesson Deletion Requests** (`/instructors/lesson-deletion-requests`). Approving hard-deletes the lesson; the row is kept as the audit record, so it snapshots everything needed to show it after the lesson is gone. Migration `2026_11_20_100000_create_lesson_deletion_requests_table`.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | bigint unsigned | PRIMARY KEY, AUTO_INCREMENT | Request identifier |
+| `lesson_id` | bigint unsigned | NULLABLE, FK → lessons.id (NULL ON DELETE), INDEX with `status` | The lesson. NULL once the lesson has been deleted |
+| `pending_lesson_id` | bigint unsigned | NULLABLE, UNIQUE | Copy of `lesson_id` while `status = pending`, NULL otherwise. The unique key allows **one pending request per lesson** at database level |
+| `instructor_id` | bigint unsigned | NULLABLE, FK → instructors.id (NULL ON DELETE) | Instructor who asked (the lesson's instructor) |
+| `student_id` | bigint unsigned | NULLABLE, FK → students.id (NULL ON DELETE) | The lesson's pupil |
+| `order_id` | bigint unsigned | NULLABLE, INDEX (no FK) | The lesson's order, kept after the lesson is deleted |
+| `requested_by_user_id` | bigint unsigned | NULLABLE, FK → users.id (NULL ON DELETE) | User who submitted it (the instructor's user) |
+| `status` | varchar(20) | DEFAULT 'pending', INDEX | `LessonDeletionRequestStatus`: `pending`, `approved`, `rejected`, `cancelled` (withdrawn by the instructor) |
+| `reason` | text | NOT NULL | Instructor's reason |
+| `instructor_name` | varchar(255) | NULLABLE | Snapshot at request time |
+| `student_name` | varchar(255) | NULLABLE | Snapshot at request time |
+| `lesson_date` | date | NULLABLE | Snapshot at request time |
+| `lesson_start_time` | time | NULLABLE | Snapshot at request time |
+| `lesson_end_time` | time | NULLABLE | Snapshot at request time |
+| `lesson_snapshot` | json | NULLABLE | Written on approval, just before the delete: lesson ids, amount, status, date/times, payment mode, the lesson payment (id, amount, status, due date, Stripe invoice id) and whether a reflective log existed |
+| `requested_at` | timestamp | NULLABLE | When the instructor asked |
+| `decided_by_user_id` | bigint unsigned | NULLABLE, FK → users.id (NULL ON DELETE) | Owner / bookings team member who approved or rejected |
+| `decided_at` | timestamp | NULLABLE | When it was approved or rejected |
+| `cancelled_at` | timestamp | NULLABLE | When the instructor withdrew it |
+| `created_at` / `updated_at` | timestamp | - | |
+
+**Relationships:**
+- Belongs to `Lesson` (nullable), `Instructor`, `Student`, `User` as `requestedBy` and `User` as `decidedBy`
+- `Lesson` has many `deletionRequests()` and has one `pendingDeletionRequest()`
+
+**Enums:**
+- Status (`App\Enums\LessonDeletionRequestStatus`): `pending`, `approved`, `rejected`, `cancelled`
+
+**Business Logic:**
+- Eligibility (`GetLessonDeletionBlockerAction`) is checked when the instructor asks **and again on approval** (inside the transaction, lesson row locked): the lesson is `pending` (not signed off, cancelled or draft), not banked, has started (UK), and has no money tied to it — no `payouts` row, no `paid`/`refunded` `lesson_payments`, no open Stripe invoice, not on an upfront-paid or imported order, no `instructor_finances` row. Cash lessons qualify.
+- **Approve** (`ApproveLessonDeletionRequestAction` → `PermanentlyDeleteLessonAction`): writes `lesson_snapshot`, sets `approved` / `decided_*`, then deletes the `due` `lesson_payments` row, `lesson_reminders`, `reflective_logs`, `lesson_resource` links, the lesson's `import_mappings` row (`entity = lesson`; the `diary` mapping is kept so a re-import doesn't recreate the lesson), nulls `instructor_finances.lesson_id` and other requests' `lesson_id`, deletes the lesson and its diary `calendar_items` row (unless another lesson uses it). Afterwards: an active order with no open lessons left is set `completed` (if any lesson was signed off) or `cancelled`; the pupil's `student_lesson_number`s are recalculated; the instructor's diary cache is cleared.
+- **Invoicing**: a lesson with a pending request is never invoiced. `lessons:send-invoices` and `OrderService::sendNextDueInvoice()` exclude it (the latter moves on to the order's next eligible lesson), and `SendLessonInvoiceAction` locks the `lesson_payments` row (`FOR UPDATE`) and re-checks it (still exists, `due`, uninvoiced, no pending request) before calling Stripe, holding the lock until `stripe_invoice_id` is saved. Request creation and approval lock the same row before their eligibility check, so an invoice being created is always seen (→ "open invoice") and a payment deleted by an approval is never invoiced. After a reject or withdrawal the lesson can be invoiced again as normal.
+- **Reject**: `rejected` / `decided_*`; lesson untouched. **Cancel** (instructor): `cancelled` / `cancelled_at`.
+- Every decision clears `pending_lesson_id`, writes activity logs (instructor; pupil on approve/reject, naming the approver) and, on approve/reject, queues a push to the instructor (`lesson_deletion_approved` / `lesson_deletion_rejected`). No pupil emails.
+- Merged by `MergeInstructorAccountsAction` (`instructor_id`, `requested_by_user_id`, `decided_by_user_id`).
 
 ---
 
@@ -1660,7 +1732,45 @@ The permanent record of everything the importer brought in. Links a legacy syste
 
 **Converted practical tests:** `import:practical-tests` deletes an imported lesson that was really a driving test and its `lesson` mapping; the `diary` mapping stays, pointing at the calendar item (now `item_type = practical_test`, `student_id` set).
 
+**Duplicate lesson report (2026-11-19, trimmed 2026-11-24):** `lessons:find-duplicates` (read-only) writes a review CSV of duplicated lessons — same GoRoadie ref (lesson mapping, or a lesson on the diary mapping's item; refs compared trimmed and case-insensitive), same instructor + pupil + date + start time, or an imported lesson at the date/time a Drive Plus lesson was moved from (the pupil's reschedule `activity_logs` row: `metadata.lesson_id` / `anchor_lesson_id` + `old_date` / `old_start_time`). There is no built-in removal command: the reviewed CSV is acted on by a one-off script (cancel, never hard-delete — lesson delete cascades `lesson_payments` / `payouts`; skip any lesson with Stripe money). The diary importer (`ImportDiaryItemAction::studentHasLessonAt`) also skips a row when the pupil's open lesson was moved in Drive Plus away from that date + start time.
+
 **Other imported markers:** `users.imported_at` (accounts — set only by the importer; shown as an "Imported" badge on the pupil's Actions tab; has no effect on cash payments), `orders.payment_mode = imported` (imported lessons' orders), `instructor_finances.category = imported` (finance rows with no category given). Imported receipts are stored exactly like manual uploads (`instructors/{id}/finance-receipts/{financeId}/…` on s3).
+
+---
+
+### 34. **learner_terms_versions** (added 2026-11-25)
+
+Versions of the DRIVE+ Learner Terms shown in the student app, managed in CRM Settings → Learner Terms (owners). One editable draft at a time (`published_at` NULL). Publishing stamps `published_at` and the row is never edited again. The **current version** is the latest published row (`published_at` desc, `id` desc). With no published row, nobody is asked to accept.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | bigint unsigned | PRIMARY KEY, AUTO_INCREMENT | Version ID |
+| `version` | varchar(20) | UNIQUE | Label shown to learners, e.g. `1.0` |
+| `body` | longtext | NOT NULL | Terms text in Markdown (sent raw to the app; rendered with CommonMark for the CRM preview) |
+| `published_at` | timestamp | NULLABLE, INDEXED | When it was published. NULL = draft |
+| `created_by_user_id` | bigint unsigned | FK → users.id, NULLABLE, NULL ON DELETE | Who created the draft |
+| `published_by_user_id` | bigint unsigned | FK → users.id, NULLABLE, NULL ON DELETE | Who published it |
+| `created_at` / `updated_at` | timestamp | - | Timestamps |
+
+### 35. **learner_terms_acceptances** (added 2026-11-25)
+
+A learner tapping "I agree" on the app's terms screen (`POST /api/v1/student/terms/accept`). The legal record that replaces the GoRoadie agreement. Web checkout does **not** write here — its tick box accepts the separate long `/terms-of-service` page and only sets `students.terms_accepted`.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | bigint unsigned | PRIMARY KEY, AUTO_INCREMENT | Acceptance ID |
+| `student_id` | bigint unsigned | FK → students.id, CASCADE ON DELETE | The learner (students are soft-deleted, so rows survive staff delete) |
+| `learner_terms_version_id` | bigint unsigned | FK → learner_terms_versions.id, RESTRICT ON DELETE | Exact version accepted |
+| `accepted_at` | timestamp | NOT NULL | Server time of acceptance (UTC; shown in Europe/London) |
+| `platform` | varchar(10) | NOT NULL | `ios` or `android` |
+| `app_version` | varchar(30) | NULLABLE | App version string sent by the app, e.g. `2.4.1` |
+| `created_at` / `updated_at` | timestamp | - | Timestamps |
+
+**Indexes:** unique `(student_id, learner_terms_version_id)` (`lta_student_version_unique`), index `(student_id, accepted_at)`
+
+**Relationships:** `Student` hasMany `learnerTermsAcceptances`, hasOne `latestLearnerTermsAcceptance`; `LearnerTermsVersion` hasMany `acceptances`.
+
+**Shown in:** CRM pupil profile header ("Terms accepted: v1.0, 28 Oct 2026 14:02" / "Terms not accepted") and the Students CSV export (`GET /pupils/export`).
 
 ---
 
@@ -1833,13 +1943,16 @@ No new tables and no schema changes — the feature reuses `lessons.instructor_i
 
 ### mock_test_questions
 
-Theory test question bank imported from DVSA-style Excel files. ~2,923 questions across 4 categories.
+Theory test question bank imported from DVSA Excel files. 1,462 rows (as of 2026-11-20):
+- **`Car` (758): the only bank pupils get.** Source of truth is the DVSA "Car (Cat B) QB Feb 2026" spreadsheet (`database/seeders/data/car-cat-b-qb-feb-2026.xlsx`), which has 445 `AB` (shared car/motorcycle) and 313 `BB` (car-only) codes. Sync with `php artisan mock-tests:import-car-bank [path] [--dry-run]`. It upserts by `item_code`, sets `category = Car` and never deletes. `MockTestQuestion::scopeInBank()` / `BANK_CATEGORY` is the filter every pupil-facing query uses.
+- **`Motorcycle` (165 `AA`), `LGV-PCV` (485), `ADI` (54): kept but unused**, so past `mock_test_answers` still resolve. No data migration, no schema change.
+- Image URLs are `{MOCK_TEST_IMAGE_BASE_URL}/{category}/{file}`, so every Car question loads images from the bucket's `Car/` folder (all 312 present).
 
 | Column | Type | Nullable | Description |
 |--------|------|----------|-------------|
 | id | bigint PK | No | Auto-increment |
 | item_code | varchar(20) | No | Original question code (e.g. AB2001). Unique index. |
-| category | varchar(50) | No | Top-level category: Car, ADI, Motorcycle, LGV-PCV. Indexed. |
+| category | varchar(50) | No | Top-level category: Car, ADI, Motorcycle, LGV-PCV. Indexed. Only `Car` is served to pupils (see above). |
 | topic | varchar(100) | No | Sub-category/topic (e.g. "Alertness", "Road and traffic signs"). Indexed. |
 | stem | text | No | The question text |
 | option_a | text | Yes | Option A text (null if image-only option) |

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\LessonCancellationReason;
+use App\Enums\LessonDeletionRequestStatus;
 use App\Enums\LessonStatus;
 use App\Enums\ProvisionalLessonHandler;
 use App\Support\BookingPayments;
@@ -34,6 +35,7 @@ class Lesson extends Model
         'cancellation_reason',
         'cancellation_reason_code',
         'cancelled_at',
+        'cancelled_by_user_id',
         'provisional_at',
         'banked_at',
         'banked_reason',
@@ -93,6 +95,14 @@ class Lesson extends Model
     }
 
     /**
+     * Get the owner who deleted this lesson because it never took place.
+     */
+    public function cancelledBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'cancelled_by_user_id');
+    }
+
+    /**
      * Get the user who took this lesson out of the diary to rebook later.
      */
     public function bankedBy(): BelongsTo
@@ -133,6 +143,31 @@ class Lesson extends Model
     public function reminders(): HasMany
     {
         return $this->hasMany(LessonReminder::class);
+    }
+
+    /**
+     * Instructor finance rows (income records) tied to this lesson.
+     */
+    public function instructorFinances(): HasMany
+    {
+        return $this->hasMany(InstructorFinance::class);
+    }
+
+    /**
+     * Every request the instructor has made to delete this lesson.
+     */
+    public function deletionRequests(): HasMany
+    {
+        return $this->hasMany(LessonDeletionRequest::class);
+    }
+
+    /**
+     * The instructor's deletion request still waiting for an owner, if any.
+     */
+    public function pendingDeletionRequest(): HasOne
+    {
+        return $this->hasOne(LessonDeletionRequest::class)
+            ->where('status', LessonDeletionRequestStatus::PENDING);
     }
 
     /**

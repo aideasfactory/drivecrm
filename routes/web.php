@@ -22,8 +22,10 @@ use App\Http\Controllers\Hmrc\Vehicles\VehicleController;
 use App\Http\Controllers\ImportController;
 use App\Http\Controllers\InstructorCalendarFeedController;
 use App\Http\Controllers\InstructorController;
+use App\Http\Controllers\InstructorMergeController;
 use App\Http\Controllers\InstructorWelcomeLinkController;
 use App\Http\Controllers\IntegrationController;
+use App\Http\Controllers\LessonDeletionRequestController;
 use App\Http\Controllers\LessonsBookedController;
 use App\Http\Controllers\MobileStripeOnboardingController;
 use App\Http\Controllers\Onboarding\OnboardingController;
@@ -117,6 +119,17 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
     Route::get('/instructors/export', [InstructorController::class, 'exportCsv'])
         ->middleware(EnsureOwner::class)
         ->name('instructors.export');
+
+    // Instructors' requests to delete past lessons (owners and the bookings team)
+    Route::middleware([EnsureOwner::class])->group(function () {
+        Route::get('/instructors/lesson-deletion-requests', [LessonDeletionRequestController::class, 'index'])
+            ->name('lesson-deletion-requests.index');
+        Route::post('/instructors/lesson-deletion-requests/{lessonDeletionRequest}/approve', [LessonDeletionRequestController::class, 'approve'])
+            ->name('lesson-deletion-requests.approve');
+        Route::post('/instructors/lesson-deletion-requests/{lessonDeletionRequest}/reject', [LessonDeletionRequestController::class, 'reject'])
+            ->name('lesson-deletion-requests.reject');
+    });
+
     Route::get('/instructors/{instructor}', [InstructorController::class, 'show'])
         ->name('instructors.show');
     Route::put('/instructors/{instructor}', [InstructorController::class, 'update'])
@@ -160,6 +173,9 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
         ->name('instructors.calendar.items.update');
     Route::delete('/instructors/{instructor}/calendar/items/{calendarItem}', [InstructorController::class, 'destroyCalendarItem'])
         ->name('instructors.calendar.items.destroy');
+    Route::put('/instructors/{instructor}/calendar/items/{calendarItem}/travel-time', [InstructorController::class, 'updateTravelTime'])
+        ->middleware(EnsureOwner::class)
+        ->name('instructors.calendar.items.travel-time.update');
     Route::post('/instructors/{instructor}/calendar/items/{calendarItem}/bank', [InstructorController::class, 'bankCalendarItem'])
         ->name('instructors.calendar.items.bank');
     Route::get('/instructors/{instructor}/lesson-cancellation-reasons', [InstructorController::class, 'cancellationReasons'])
@@ -288,11 +304,13 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
         ->name('discount-codes.index');
     Route::post('/discount-codes', [DiscountCodeController::class, 'store'])
         ->name('discount-codes.store');
-    Route::delete('/discount-codes/{discountCode}', [DiscountCodeController::class, 'destroy'])
-        ->name('discount-codes.destroy');
+    Route::patch('/discount-codes/{discountCode}/active', [DiscountCodeController::class, 'setActive'])
+        ->name('discount-codes.set-active');
 
     Route::get('/pupils', [PupilController::class, 'index'])
         ->name('pupils.index');
+    Route::get('/pupils/export', [PupilController::class, 'exportCsv'])
+        ->name('pupils.export-csv');
     Route::post('/pupils/{student}/assign-instructor', [PupilController::class, 'assignInstructor'])
         ->name('pupils.assign-instructor');
     Route::get('/students/{student}', [PupilController::class, 'show'])
@@ -342,6 +360,8 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
         ->name('students.orders.store');
 
     // Student Lessons
+    Route::get('/students/{student}/discounts', [PupilController::class, 'discounts'])
+        ->name('students.discounts');
     Route::get('/students/{student}/lessons', [PupilController::class, 'lessons'])
         ->name('students.lessons');
     Route::post('/students/{student}/lessons/{lesson}/sign-off', [PupilController::class, 'signOffLesson'])
@@ -352,6 +372,9 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
         ->name('students.lessons.rebook');
     Route::post('/students/{student}/lessons/{lesson}/cancel-banked', [PupilController::class, 'cancelBankedLesson'])
         ->name('students.lessons.cancel-banked');
+    Route::post('/students/{student}/lessons/{lesson}/delete-signed-off', [PupilController::class, 'deleteSignedOffLesson'])
+        ->middleware(EnsureOwner::class)
+        ->name('students.lessons.delete-signed-off');
     Route::post('/students/{student}/orders/{order}/alternative-payment', [PupilController::class, 'confirmAlternativePayment'])
         ->name('students.orders.alternative-payment');
 
@@ -366,6 +389,12 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
         ->name('students.pickup-points.destroy');
     Route::patch('/students/{student}/pickup-points/{pickupPoint}/default', [PupilController::class, 'setDefaultPickupPoint'])
         ->name('students.pickup-points.default');
+
+    // Student Progress Tracker (same data and save logic as the mobile app)
+    Route::get('/students/{student}/progress', [ProgressTrackerController::class, 'studentProgress'])
+        ->name('students.progress');
+    Route::post('/students/{student}/progress', [ProgressTrackerController::class, 'saveStudentProgress'])
+        ->name('students.progress.store');
 
     // Student Checklist
     Route::get('/students/{student}/checklist', [PupilController::class, 'checklist'])
@@ -395,6 +424,10 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
         ->name('reports.availability');
     Route::get('/reports/availability/export', [ReportController::class, 'exportAvailability'])
         ->name('reports.availability.export');
+    Route::get('/reports/low-availability', [ReportController::class, 'lowAvailability'])
+        ->name('reports.low-availability');
+    Route::get('/reports/low-availability/export', [ReportController::class, 'exportLowAvailability'])
+        ->name('reports.low-availability.export');
     Route::get('/reports/invoice-due', [ReportController::class, 'invoiceDue'])
         ->name('reports.invoice-due');
     Route::get('/reports/invoice-due/export', [ReportController::class, 'exportInvoiceDue'])
@@ -415,6 +448,10 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
         ->name('reports.banked-lessons');
     Route::get('/reports/banked-lessons/export', [ReportController::class, 'exportBankedLessons'])
         ->name('reports.banked-lessons.export');
+    Route::get('/reports/discount-codes', [ReportController::class, 'discountCodes'])
+        ->name('reports.discount-codes');
+    Route::get('/reports/discount-codes/export', [ReportController::class, 'exportDiscountCodes'])
+        ->name('reports.discount-codes.export');
     // Push Notifications (Owner Only)
     Route::middleware([EnsureOwner::class])->group(function () {
         Route::get('/push-notifications', [PushNotificationController::class, 'index'])
@@ -511,6 +548,18 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
             ->name('student-transfers.search-instructors');
         Route::post('/student-transfers', [StudentTransferController::class, 'store'])
             ->name('student-transfers.store');
+    });
+
+    // Instructor account merge (full-access owners only: not in RestrictOwnerAccess::ALLOWED_PATHS)
+    Route::middleware([EnsureOwner::class])->group(function () {
+        Route::get('/instructor-merges', [InstructorMergeController::class, 'index'])
+            ->name('instructor-merges.index');
+        Route::get('/instructor-merges/search-instructors', [InstructorMergeController::class, 'searchInstructors'])
+            ->name('instructor-merges.search-instructors');
+        Route::get('/instructor-merges/preview', [InstructorMergeController::class, 'preview'])
+            ->name('instructor-merges.preview');
+        Route::post('/instructor-merges', [InstructorMergeController::class, 'store'])
+            ->name('instructor-merges.store');
     });
 
     // Owner Access — full-access owners toggle other owners between all/restricted.
@@ -695,6 +744,11 @@ Route::prefix('/onboarding/{uuid}')
             ->name('onboarding.step6');
         Route::post('/step/6', [StepSixController::class, 'store'])
             ->name('onboarding.step6.store');
+        Route::post('/step/6/discount', [StepSixController::class, 'applyDiscount'])
+            ->middleware('throttle:10,1')
+            ->name('onboarding.step6.discount.apply');
+        Route::delete('/step/6/discount', [StepSixController::class, 'removeDiscount'])
+            ->name('onboarding.step6.discount.remove');
 
         // Checkout callbacks
         Route::get('/checkout/success', [StepSixController::class, 'success'])

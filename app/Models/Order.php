@@ -16,6 +16,11 @@ class Order extends Model
 {
     use HasFactory;
 
+    /**
+     * Shown to an instructor who tries to cancel a lesson Head Office booked.
+     */
+    public const HEAD_OFFICE_RESCHEDULE_ONLY_MESSAGE = 'This lesson can only be rearranged, to cancel please contact support.';
+
     protected $fillable = [
         'student_id',
         'instructor_id',
@@ -35,6 +40,8 @@ class Order extends Model
         'stripe_subscription_id',
         'discount_code_id',
         'discount_percentage',
+        'discount_code',
+        'discount_pence',
         'includes_test_pass_guarantee',
         'test_pass_guarantee_pence',
         'payment_hold_expires_at',
@@ -58,6 +65,7 @@ class Order extends Model
             'digital_fee_pence' => 'integer',
             'total_price_pence' => 'integer',
             'discount_percentage' => 'integer',
+            'discount_pence' => 'integer',
             'includes_test_pass_guarantee' => 'boolean',
             'test_pass_guarantee_pence' => 'integer',
             'payment_hold_expires_at' => 'datetime',
@@ -104,6 +112,15 @@ class Order extends Model
     public function discountCode(): BelongsTo
     {
         return $this->belongsTo(DiscountCode::class, 'discount_code_id');
+    }
+
+    /**
+     * Whether a discount code was taken off this order's package price.
+     * Older orders only carry the percentage; newer ones the amount too.
+     */
+    public function hasDiscount(): bool
+    {
+        return (int) $this->discount_pence > 0 || (int) $this->discount_percentage > 0;
     }
 
     /**
@@ -222,6 +239,24 @@ class Order extends Model
     public function isStaffBooking(): bool
     {
         return $this->booked_by_user_id !== null;
+    }
+
+    /**
+     * Whether Head Office (the bookings team) booked this order on the
+     * student's behalf, rather than the instructor or the learner.
+     */
+    public function wasBookedByHeadOffice(): bool
+    {
+        return $this->source === OrderSource::BOOKINGS_TEAM || $this->isStaffBooking();
+    }
+
+    /**
+     * Whether the user may cancel lessons in this order. Instructors can only
+     * rearrange lessons Head Office booked; owners can still cancel them.
+     */
+    public function canBeCancelledBy(?User $user): bool
+    {
+        return ! ($user?->isInstructor() === true && $this->wasBookedByHeadOffice());
     }
 
     /**
@@ -456,6 +491,87 @@ class Order extends Model
                 .$lesson->date->format('l, F j, Y')
                 .($lesson->start_time ? ' at '.$lesson->start_time->format('g:i A') : ''))
             ->implode("\n");
+    }
+
+    /**
+     * The order's dated lessons that have not been cancelled, in date order,
+     * as one email line each with the instructor, start time, duration and
+     * the learner's pickup point, e.g. "Lesson 1: Tuesday, 27 October 2026
+     * at 10:00 (2 hours) with Sam Taylor. Pickup: 1 High Street, AB1 2CD".
+     * Banked lessons have no date and are left out, as are parts with no value.
+     */
+    public function lessonDetailsList(): string
+    {
+        $pickup = $this->pickupLocationLine();
+        $orderInstructorName = $this->instructor?->user?->name;
+
+        return $this->lessons()
+            ->with('instructor.user')
+            ->where('status', '!=', LessonStatus::CANCELLED)
+            ->whereNotNull('date')
+            ->orderBy('date')
+            ->orderBy('start_time')
+            ->get()
+            ->values()
+            ->map(function (Lesson $lesson, int $index) use ($pickup, $orderInstructorName): string {
+                $duration = $lesson->start_time && $lesson->end_time
+                    ? self::formatLessonDuration((int) round($lesson->start_time->diffInMinutes($lesson->end_time)))
+                    : null;
+                $instructorName = $lesson->instructor?->user?->name ?? $orderInstructorName;
+
+                return 'Lesson '.($index + 1).': '
+                    .$lesson->date->format('l, j F Y')
+                    .($lesson->start_time ? ' at '.$lesson->start_time->format('H:i') : '')
+                    .($duration ? " ({$duration})" : '')
+                    .($instructorName ? " with {$instructorName}" : '')
+                    .($pickup ? ". Pickup: {$pickup}" : '');
+            })
+            ->implode("\n");
+    }
+
+    /**
+     * The learner's default pickup point (or their first one) as a single
+     * line, or null when they have none.
+     */
+    protected function pickupLocationLine(): ?string
+    {
+        $pickupPoint = $this->student?->pickupPoints()
+            ->orderByDesc('is_default')
+            ->orderBy('id')
+            ->first();
+
+        if (! $pickupPoint) {
+            return null;
+        }
+
+        $address = trim((string) preg_replace('/\s+/', ' ', (string) $pickupPoint->address));
+        $postcode = trim((string) preg_replace('/\s+/', ' ', (string) $pickupPoint->postcode));
+
+        if ($postcode !== '' && str_contains(strtoupper(str_replace(' ', '', $address)), strtoupper(str_replace(' ', '', $postcode)))) {
+            $postcode = '';
+        }
+
+        $line = implode(', ', array_filter([$address, $postcode], fn (string $part): bool => $part !== ''));
+
+        return $line !== '' ? $line : null;
+    }
+
+    /**
+     * e.g. "45 minutes", "1 hour", "1 hour 30 minutes", "2 hours".
+     */
+    protected static function formatLessonDuration(int $minutes): ?string
+    {
+        if ($minutes <= 0) {
+            return null;
+        }
+
+        $hours = intdiv($minutes, 60);
+        $remainder = $minutes % 60;
+
+        return trim(
+            ($hours > 0 ? $hours.' '.($hours === 1 ? 'hour' : 'hours') : '')
+            .($remainder > 0 ? ' '.$remainder.' minutes' : '')
+        );
     }
 
     /**

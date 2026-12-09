@@ -10,9 +10,17 @@ export interface Instructor {
   stripe_connected: boolean
   availability_added: boolean
   setup_complete: boolean
+  available_slots_by_week: number[]
+  total_available_slots: number
+  low_availability: boolean
   pupils_count: number
   last_sync: string
   pending_deletion_on: string | null
+}
+
+export interface LowAvailabilitySettings {
+  weeks: number
+  min_slots_per_week: number
 }
 
 export interface InstructorDetail {
@@ -192,6 +200,8 @@ export interface CalendarItemResponse {
   is_provisional?: boolean
   /** Can be taken out of the diary but kept in its booking to rebook later (confirmed booking only). */
   can_bank?: boolean
+  /** Booked by Head Office: instructors can only reschedule it, not cancel it. */
+  booked_by_head_office?: boolean
   /** Name of the package the lesson belongs to. */
   package_name?: string | null
   /** Who rearranges a provisional lesson: the instructor when they booked the clash, otherwise the DRIVE team. */

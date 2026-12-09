@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Resources\V1;
 
 use App\Support\AlternativePayments;
+use App\Support\LessonDeletionFlags;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -49,6 +50,8 @@ class InstructorDayLessonResource extends JsonResource
             'package_name' => $order?->package_name,
             'payment_status' => $this->lessonPayment?->status?->value ?? ($order?->isPrepaid() ? 'paid' : null),
             'payment_mode' => $order?->payment_mode->value,
+            'booked_by_head_office' => $order?->wasBookedByHeadOffice() === true,
+            'can_cancel' => $order?->canBeCancelledBy($request->user()) ?? true,
             ...AlternativePayments::lessonFlags($this->resource),
             'payout_status' => $this->payout?->statusForInstructor()->value,
             'has_payout' => $this->payout !== null,
@@ -62,6 +65,7 @@ class InstructorDayLessonResource extends JsonResource
             ] : null,
             'has_reflective_log' => $this->reflectiveLog !== null,
             'resources_count' => $this->resources->count(),
+            ...LessonDeletionFlags::forLesson($this->resource, $request->user()),
         ];
     }
 }

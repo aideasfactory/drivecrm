@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Actions\Calendar\MoveLessonAndFutureSiblingsAction;
 use App\Actions\Instructor\CountInstructorPupilsByStatusAction;
 use App\Actions\Instructor\GetInstructorListAction;
+use App\Actions\Instructor\GetLowAvailabilitySettingsAction;
 use App\Actions\Shared\AdminResetPasswordAction;
 use App\Actions\Shared\Contact\CreateContactAction;
 use App\Actions\Shared\Contact\DeleteContactAction;
@@ -41,6 +42,7 @@ use App\Http\Requests\StoreSlotOfferRequest;
 use App\Http\Requests\UpdateCalendarItemRequest;
 use App\Http\Requests\UpdateInstructorPriceUpliftRequest;
 use App\Http\Requests\UpdateInstructorRequest;
+use App\Http\Requests\UpdateTravelTimeRequest;
 use App\Models\CalendarItem;
 use App\Models\Contact;
 use App\Models\Instructor;
@@ -48,6 +50,7 @@ use App\Models\InstructorFinance;
 use App\Models\Lesson;
 use App\Models\Location;
 use App\Models\MileageLog;
+use App\Models\Order;
 use App\Models\Package;
 use App\Models\Payout;
 use App\Models\Student;
@@ -82,6 +85,7 @@ class InstructorController extends Controller
         protected SlotOfferService $slotOfferService,
         protected GetInstructorListAction $getInstructorList,
         protected InstructorCalendarService $calendarService,
+        protected GetLowAvailabilitySettingsAction $getLowAvailabilitySettings,
     ) {}
 
     /**
@@ -92,6 +96,7 @@ class InstructorController extends Controller
         return Inertia::render('Instructors/Index', [
             'instructors' => ($this->getInstructorList)(),
             'formOptions' => $this->instructorFormOptions(),
+            'lowAvailability' => ($this->getLowAvailabilitySettings)(),
         ]);
     }
 
@@ -105,7 +110,7 @@ class InstructorController extends Controller
 
         return response()->streamDownload(function () use ($instructors): void {
             $handle = fopen('php://output', 'w');
-            fputcsv($handle, ['Name', 'Email', 'Mobile', 'Onboarding email sent', 'Signed up', 'Stripe connected', 'Availability added']);
+            fputcsv($handle, ['Name', 'Email', 'Mobile', 'Onboarding email sent', 'Signed up', 'Stripe connected', 'Availability added', 'Slots added', 'Low availability']);
 
             foreach ($instructors as $instructor) {
                 fputcsv($handle, [
@@ -116,6 +121,8 @@ class InstructorController extends Controller
                     $instructor['signed_up'] ? 'Y' : 'N',
                     $instructor['stripe_connected'] ? 'Y' : 'N',
                     $instructor['availability_added'] ? 'Y' : 'N',
+                    $instructor['total_available_slots'],
+                    $instructor['low_availability'] ? 'Y' : 'N',
                 ]);
             }
 
@@ -796,6 +803,27 @@ class InstructorController extends Controller
     }
 
     /**
+     * Owners: change or remove the travel time after a diary item, including a
+     * booked lesson. Accepts the slot or its travel block.
+     */
+    public function updateTravelTime(UpdateTravelTimeRequest $request, Instructor $instructor, CalendarItem $calendarItem): JsonResponse
+    {
+        if ($calendarItem->calendar->instructor_id !== $instructor->id) {
+            return response()->json([
+                'message' => 'Calendar item not found for this instructor.',
+            ], 404);
+        }
+
+        $minutes = $request->integer('travel_time_minutes');
+
+        $this->instructorService->updateTravelTime($calendarItem, $minutes);
+
+        return response()->json([
+            'message' => $minutes > 0 ? 'Travel time updated.' : 'Travel time removed.',
+        ]);
+    }
+
+    /**
      * The reasons that can be picked when cancelling a booked lesson. Scoped
      * under the instructor so instructors and restricted owners can reach it.
      */
@@ -824,6 +852,10 @@ class InstructorController extends Controller
             // Booking slot (draft/reserved/booked lesson attached): cancelling
             // requires a reason and offers a "this / this + future in booking" scope.
             if ($calendarItem->lessons()->exists()) {
+                if ($calendarItem->lessons->first()?->order?->canBeCancelledBy(request()->user()) === false) {
+                    return response()->json(['message' => Order::HEAD_OFFICE_RESCHEDULE_ONLY_MESSAGE], 403);
+                }
+
                 $reasonCode = LessonCancellationReason::tryFrom((string) request()->input('reason_code'));
                 $details = trim((string) request()->input('reason', ''));
 

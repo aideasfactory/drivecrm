@@ -90,6 +90,7 @@ final class WorkflowCatalog
     {
         $holdMinutes = BookingPayments::learnerHoldMinutes();
         $instructorHoldHours = (int) config('booking_payments.instructor_hold_hours_before_lesson', 48);
+        $instructorShortNoticeHoldHours = (int) config('booking_payments.instructor_short_notice_hold_hours_before_lesson', 2);
         $minimumHoldMinutes = (int) config('booking_payments.minimum_hold_minutes', 15);
         $weeklyDueHours = BookingPayments::weeklyPaymentDueHoursBeforeLesson();
         $guaranteePrice = '£'.number_format((float) config('test_pass_guarantee.price', 50), 2);
@@ -158,7 +159,7 @@ final class WorkflowCatalog
                     self::email(EmailTemplateKey::LearnerPaymentLink, 'Learner, or the person paying'),
                     self::email(EmailTemplateKey::InstructorCalendarClash, 'Instructor', 'Only when the new lessons overlap existing diary items.'),
                 ]),
-                self::step('How long the lessons are held', "Instructor bookings are held until {$instructorHoldHours} hours before the first lesson. Head office bookings are held until midnight (UK time) on the day they are made. Either way, the hold is at least {$minimumHoldMinutes} minutes.", []),
+                self::step('How long the lessons are held', "Instructor bookings are held until {$instructorHoldHours} hours before the first lesson, or {$instructorShortNoticeHoldHours} hours before it when booked at shorter notice. Head office bookings are held until midnight (UK time) on the day they are made, or {$instructorShortNoticeHoldHours} hours before the first lesson if that is sooner. Either way, the hold is at least {$minimumHoldMinutes} minutes.", []),
                 self::step('The payment link is re-sent', 'The instructor can re-send the link (at most once every 3 minutes).', [
                     self::email(EmailTemplateKey::LearnerPaymentLink, 'Learner, or the person paying'),
                     self::push('Payment link re-sent', 'Learner', 'Instructor bookings only, and only if the learner has their own account in the app.'),
@@ -245,11 +246,13 @@ final class WorkflowCatalog
     private static function lessonWorkflows(): array
     {
         $recommendationsDelay = (int) config('lessons.recommendations_delay_minutes', 120);
+        $reminderFrom = (string) config('lessons.day_before_reminder.send_from', '18:00');
+        $reminderUntil = (string) config('lessons.day_before_reminder.send_until', '21:00');
 
         return [
             self::workflow('lesson-day', self::GROUP_LESSONS, 'On the day of a lesson', 'What the learner and instructor receive around the lesson itself.', [
-                self::step('Before the lesson', 'There is no lesson reminder for learners.', [
-                    self::none('Nothing is sent to the learner.'),
+                self::step('The evening before the lesson', "Between {$reminderFrom} and {$reminderUntil} (UK time) the learner is reminded of tomorrow's lesson: date, time, instructor and pickup point. Sent once per lesson, and again only if the lesson is moved to another day. There is no reminder email.", [
+                    self::push('Driving lesson tomorrow', 'Learner', 'Only if the learner has the app with notifications on. Not sent for cancelled, unpaid, banked or provisional lessons.'),
                 ]),
                 self::step('30 minutes before the instructor\'s first lesson of the day', 'The instructor is reminded to log their starting mileage.', [
                     self::push('Mileage reminder', 'Instructor'),
@@ -411,7 +414,7 @@ final class WorkflowCatalog
                     self::email(EmailTemplateKey::LearnerWelcome, 'Learner'),
                 ]),
                 self::step('Someone sends an in-app message', 'Covers instructor, learner, head office and broadcast messages.', [
-                    self::email(EmailTemplateKey::SharedNewMessage, 'Recipient'),
+                    self::email(EmailTemplateKey::SharedNewMessage, 'Recipient', 'Head office conversations only. Instructor/learner and broadcast messages get the push only.'),
                     self::push('New message from {sender}', 'Recipient'),
                 ]),
                 self::step('Head office resets a learner\'s password', 'The learner is sent a new temporary password.', [

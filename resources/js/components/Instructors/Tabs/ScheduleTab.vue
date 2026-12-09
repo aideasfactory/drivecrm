@@ -60,11 +60,12 @@ import AddBookingFromSlotSheet from './Schedule/AddBookingFromSlotSheet.vue'
 import OfferSlotSheet from './Schedule/OfferSlotSheet.vue'
 import type { CalendarEvent } from './Schedule/CalendarEventBlock.vue'
 import { useCalendarNavigation } from '@/composables/useCalendarNavigation'
+import { useRole } from '@/composables/useRole'
 import {
     DIARY_START_MINUTES,
     DIARY_MAX_END_MINUTES,
 } from '@/lib/diary-hours'
-import { bankCalendarItem, cancellationReasons as cancellationReasonsRoute } from '@/actions/App/Http/Controllers/InstructorController'
+import { bankCalendarItem, cancellationReasons as cancellationReasonsRoute, updateTravelTime } from '@/actions/App/Http/Controllers/InstructorController'
 import type { CalendarItemFormData, CalendarItemResponse, CancellationReasonOption, RecurrencePattern, ReflectiveLogData } from '@/types/instructor'
 
 interface Props {
@@ -72,6 +73,10 @@ interface Props {
 }
 
 const props = defineProps<Props>()
+
+const { isInstructor, isOwner } = useRole()
+
+const HEAD_OFFICE_RESCHEDULE_ONLY_MESSAGE = 'This lesson can only be rearranged, to cancel please contact support.'
 
 // ── Navigation ───────────────────────────────────────────
 const {
@@ -102,6 +107,7 @@ const isEditSheetOpen = ref(false)
 const isDeleteDialogOpen = ref(false)
 const isEmptySlotActionsOpen = ref(false)
 const isBookedSlotActionsOpen = ref(false)
+const isRescheduleNoticeOpen = ref(false)
 const isAddBookingSheetOpen = ref(false)
 const isOfferSlotSheetOpen = ref(false)
 const formLoading = ref(false)
@@ -271,6 +277,39 @@ const editItemIsTravel = computed(() => {
     return editForm.value.item_type === 'travel'
 })
 
+/** Travel block options, plus the block's current length if it isn't a standard one. */
+const travelBlockOptions = computed(() => {
+    const current = editForm.value.travel_time_minutes
+    if (travelTimeOptions.some((opt) => opt.value === current)) {
+        return travelTimeOptions
+    }
+
+    return [...travelTimeOptions, { value: current, label: `${current} minutes (current)` }]
+})
+
+const travelTimeSaving = ref(false)
+
+/** Owners: change the travel block's length, or remove it with 0. */
+async function saveTravelTime(minutes: number) {
+    travelTimeSaving.value = true
+    try {
+        await axios.put(
+            updateTravelTime.url({ instructor: props.instructorId, calendarItem: editForm.value.id }),
+            { travel_time_minutes: minutes },
+        )
+
+        toast({ title: minutes > 0 ? 'Travel time updated.' : 'Travel time removed.' })
+        await loadCalendarRange(rangeStartFormatted.value, rangeEndFormatted.value)
+
+        isEditSheetOpen.value = false
+    } catch (error: any) {
+        const message = error.response?.data?.message || 'Failed to update travel time'
+        toast({ title: message, variant: 'destructive' })
+    } finally {
+        travelTimeSaving.value = false
+    }
+}
+
 /** Whether the item being edited is a practical test slot */
 const editItemIsPracticalTest = computed(() => {
     return editForm.value.item_type === 'practical_test'
@@ -329,6 +368,12 @@ const editItemAwaitingPayment = computed(() => {
 const editItemCanBank = computed(() => {
     const item = itemsMap.value.get(editForm.value.id)
     return editItemIsBooking.value && item?.can_bank === true
+})
+
+/** Head Office booked it, so an instructor can only reschedule it; owners can still cancel. */
+const editItemIsHeadOfficeRescheduleOnly = computed(() => {
+    const item = itemsMap.value.get(editForm.value.id)
+    return isInstructor.value && editItemIsBooking.value && item?.booked_by_head_office === true
 })
 
 /** The package the booking being removed belongs to. */
@@ -541,6 +586,7 @@ async function loadCalendarRange(startDate: string, endDate: string) {
                     awaiting_payment: item.awaiting_payment ?? null,
                     is_provisional: item.is_provisional ?? false,
                     can_bank: item.can_bank ?? false,
+                    booked_by_head_office: item.booked_by_head_office ?? false,
                     package_name: item.package_name ?? null,
                     provisional_handled_by: item.provisional_handled_by ?? null,
                     lesson_id: item.lesson_id ?? null,
@@ -883,7 +929,7 @@ function populateEditForm(item: CalendarItemResponse) {
         recurrence_pattern: item.recurrence_pattern ?? 'none',
         recurrence_group_id: item.recurrence_group_id ?? null,
         item_type: item.item_type ?? 'slot',
-        travel_time_minutes: item.travel_time_minutes ?? 0,
+        travel_time_minutes: item.item_type === 'travel' ? Math.max(itemDuration, 0) : (item.travel_time_minutes ?? 0),
     }
 
     editItemLessonId.value = item.lesson_id ?? null
@@ -954,7 +1000,13 @@ function openLesson() {
 
 function openBookedSlotMove() {
     isBookedSlotActionsOpen.value = false
+    isRescheduleNoticeOpen.value = false
     isEditSheetOpen.value = true
+}
+
+function openRescheduleNotice() {
+    isBookedSlotActionsOpen.value = false
+    isRescheduleNoticeOpen.value = true
 }
 
 function openBookedSlotDelete() {
@@ -1207,6 +1259,11 @@ function cancelBulkMove() {
 
 // ── Delete time slot ─────────────────────────────────────
 function openDeleteDialog(mode?: 'cancel' | 'bank' | Event) {
+    if (mode !== 'bank' && editItemIsHeadOfficeRescheduleOnly.value) {
+        openRescheduleNotice()
+        return
+    }
+
     isEditSheetOpen.value = false
     // Also bound straight to @click, where the first argument is the click event.
     removalMode.value = mode === 'bank' ? 'bank' : 'cancel'
@@ -1906,7 +1963,9 @@ onMounted(() => {
                             This is a travel-time block created automatically after a lesson slot.
                         </p>
                         <p class="mt-1 text-xs text-purple-600 dark:text-purple-400">
-                            Travel time blocks cannot be booked and are managed through the parent lesson slot.
+                            {{ isOwner
+                                ? 'Travel time blocks cannot be booked. Changing the travel time does not affect the lesson or the pupil.'
+                                : 'Travel time blocks cannot be booked and are managed through the parent lesson slot.' }}
                         </p>
                     </div>
                     <div class="space-y-2">
@@ -1916,6 +1975,50 @@ onMounted(() => {
                         <p class="text-sm text-muted-foreground">
                             <strong>Time:</strong> {{ editForm.start_time }} - {{ editForm.end_time }}
                         </p>
+                    </div>
+                    <div v-if="isOwner" class="space-y-2">
+                        <Label for="travel-block-minutes">
+                            <span class="flex items-center gap-1.5">
+                                <Car class="h-4 w-4" />
+                                Travel Time
+                            </span>
+                        </Label>
+                        <select
+                            id="travel-block-minutes"
+                            v-model.number="editForm.travel_time_minutes"
+                            class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                        >
+                            <option
+                                v-for="opt in travelBlockOptions"
+                                :key="opt.value"
+                                :value="opt.value"
+                            >
+                                {{ opt.label }}
+                            </option>
+                        </select>
+                        <p v-if="editForm.travel_time_minutes > 0" class="text-xs text-muted-foreground">
+                            Travel block: {{ editForm.start_time }} - {{ minutesToTime(timeToMinutes(editForm.start_time) + editForm.travel_time_minutes) }}
+                        </p>
+                    </div>
+                    <div v-if="isOwner" class="flex gap-2">
+                        <Button
+                            variant="destructive"
+                            class="flex-1"
+                            :disabled="travelTimeSaving"
+                            @click="saveTravelTime(0)"
+                        >
+                            <Trash2 class="mr-2 h-4 w-4" />
+                            Remove
+                        </Button>
+                        <Button
+                            class="flex-1"
+                            :disabled="travelTimeSaving"
+                            @click="saveTravelTime(editForm.travel_time_minutes)"
+                        >
+                            <Loader2 v-if="travelTimeSaving" class="mr-2 h-4 w-4 animate-spin" />
+                            <Save v-else class="mr-2 h-4 w-4" />
+                            Save
+                        </Button>
                     </div>
                     <Button
                         variant="outline"
@@ -2471,7 +2574,7 @@ onMounted(() => {
                         Keep
                     </Button>
                     <Button
-                        v-if="isBanking"
+                        v-if="isBanking && !editItemIsHeadOfficeRescheduleOnly"
                         variant="ghost"
                         @click="removalMode = 'cancel'"
                         :disabled="formLoading"
@@ -2611,6 +2714,19 @@ onMounted(() => {
                         </span>
                     </Button>
                     <Button
+                        v-if="editItemIsHeadOfficeRescheduleOnly"
+                        variant="outline"
+                        class="h-auto w-full items-start justify-start gap-3 whitespace-normal px-4 py-3 text-left"
+                        @click="openRescheduleNotice"
+                    >
+                        <Move class="mt-0.5 h-4 w-4 shrink-0" />
+                        <span>
+                            <span class="block font-medium">Reschedule</span>
+                            <span class="block text-xs font-normal text-muted-foreground">Booked by Head Office. Move it to a new date and time agreed with the pupil</span>
+                        </span>
+                    </Button>
+                    <Button
+                        v-else
                         variant="outline"
                         class="h-auto w-full items-start justify-start gap-3 whitespace-normal px-4 py-3 text-left"
                         @click="openBookedSlotMove"
@@ -2634,6 +2750,7 @@ onMounted(() => {
                         </span>
                     </Button>
                     <Button
+                        v-if="!editItemIsHeadOfficeRescheduleOnly"
                         variant="outline"
                         class="h-auto w-full items-start justify-start gap-3 whitespace-normal px-4 py-3 text-left text-destructive hover:bg-destructive/10 hover:text-destructive"
                         @click="openBookedSlotDelete"
@@ -2645,6 +2762,26 @@ onMounted(() => {
                         </span>
                     </Button>
                 </div>
+            </DialogContent>
+        </Dialog>
+
+        <Dialog v-model:open="isRescheduleNoticeOpen">
+            <DialogContent class="sm:max-w-md">
+                <DialogHeader>
+                    <DialogTitle>Reschedule lesson</DialogTitle>
+                    <DialogDescription>{{ bookedSlotWhen }}</DialogDescription>
+                </DialogHeader>
+                <Alert>
+                    <AlertTriangle class="h-4 w-4" />
+                    <AlertDescription>{{ HEAD_OFFICE_RESCHEDULE_ONLY_MESSAGE }}</AlertDescription>
+                </Alert>
+                <DialogFooter>
+                    <Button variant="outline" @click="isRescheduleNoticeOpen = false">Close</Button>
+                    <Button @click="openBookedSlotMove">
+                        <Move class="mr-2 h-4 w-4" />
+                        Reschedule
+                    </Button>
+                </DialogFooter>
             </DialogContent>
         </Dialog>
 

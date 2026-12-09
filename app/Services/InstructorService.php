@@ -56,6 +56,7 @@ use App\Actions\Instructor\SyncStripeAccountStatusAction;
 use App\Actions\Instructor\UpdateCalendarItemAction;
 use App\Actions\Instructor\UpdateInstructorFinanceAction;
 use App\Actions\Instructor\UpdateInstructorProfileAction;
+use App\Actions\Instructor\UpdateTravelTimeAction;
 use App\Actions\Instructor\UploadFinanceReceiptAction;
 use App\Actions\Instructor\UploadInstructorProfilePictureAction;
 use App\Actions\Lesson\BankLessonsAction;
@@ -116,6 +117,7 @@ class InstructorService extends BaseService
         protected CreateCalendarItemAction $createCalendarItem,
         protected DeleteCalendarItemAction $deleteCalendarItem,
         protected UpdateCalendarItemAction $updateCalendarItem,
+        protected UpdateTravelTimeAction $updateTravelTime,
         protected CreateRecurringCalendarItemsAction $createRecurringCalendarItems,
         protected DeleteRecurringCalendarItemsAction $deleteRecurringCalendarItems,
         protected FillAvailableCalendarSlotsAction $fillAvailableCalendarSlots,
@@ -521,6 +523,23 @@ class InstructorService extends BaseService
     }
 
     /**
+     * Change or remove the travel time after a diary item (0 minutes removes it).
+     *
+     * @param  CalendarItem  $calendarItem  The slot / lesson, or its travel block
+     */
+    public function updateTravelTime(CalendarItem $calendarItem, int $minutes): void
+    {
+        $instructorId = $calendarItem->calendar?->instructor_id;
+        $date = $calendarItem->calendar?->date?->format('Y-m-d');
+
+        ($this->updateTravelTime)($calendarItem, $minutes);
+
+        if ($instructorId && $date) {
+            app(InstructorCalendarService::class)->invalidateCalendarCache($instructorId, $date);
+        }
+    }
+
+    /**
      * Remove a calendar item (time slot).
      *
      * @return bool Whether the deletion was successful
@@ -584,6 +603,17 @@ class InstructorService extends BaseService
     public function cancelBankedLesson(Lesson $lesson, LessonCancellationReason $reasonCode, ?string $details, ?User $actor): array
     {
         return $this->cancelBooking->cancelBankedLesson($lesson, $reasonCode, $details, $actor);
+    }
+
+    /**
+     * Owner only: delete a signed-off or past lesson that never took place.
+     * Refused when Stripe money (card payment or instructor payout) is tied to it.
+     *
+     * @return array{cancelled_count: int, refund_required_count: int, payout_count: int}
+     */
+    public function deleteSignedOffLesson(Lesson $lesson, LessonCancellationReason $reasonCode, ?string $details, User $actor): array
+    {
+        return $this->cancelBooking->deleteSignedOffLesson($lesson, $reasonCode, $details, $actor);
     }
 
     /**

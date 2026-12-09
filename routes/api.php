@@ -36,6 +36,7 @@ use App\Http\Controllers\Api\V1\StudentProfilePictureController;
 use App\Http\Controllers\Api\V1\StudentProgressController;
 use App\Http\Controllers\Api\V1\StudentResourceController;
 use App\Http\Controllers\Api\V1\StudentSlotOfferController;
+use App\Http\Controllers\Api\V1\StudentTermsController;
 use App\Http\Middleware\ResolveApiProfile;
 use Illuminate\Support\Facades\Route;
 
@@ -99,6 +100,8 @@ Route::prefix('v1')->group(function (): void {
             Route::get('banked-lessons', [InstructorLessonController::class, 'banked']);
             Route::post('lessons/{lesson}/rebook', [InstructorLessonController::class, 'rebook']);
             Route::post('lessons/{lesson}/cancel-banked', [InstructorLessonController::class, 'cancelBanked']);
+            Route::post('lessons/{lesson}/deletion-request', [InstructorLessonController::class, 'requestDeletion'])->middleware('throttle:30,1');
+            Route::delete('lessons/{lesson}/deletion-request', [InstructorLessonController::class, 'cancelDeletionRequest']);
             Route::get('lesson-cancellation-reasons', [InstructorCalendarController::class, 'cancellationReasons']);
             Route::get('calendar-feed', [InstructorCalendarFeedController::class, 'show']);
             Route::post('calendar-feed/reset', [InstructorCalendarFeedController::class, 'reset'])->middleware('throttle:10,1');
@@ -131,6 +134,10 @@ Route::prefix('v1')->group(function (): void {
 
         // Student-scoped routes (identity from token, not URL)
         Route::prefix('student')->group(function (): void {
+            // Learner Terms (app onboarding gate + Profile → Terms and Conditions)
+            Route::get('terms', [StudentTermsController::class, 'show']);
+            Route::post('terms/accept', [StudentTermsController::class, 'accept']);
+
             Route::get('packages', [StudentPackageController::class, 'index']);
             Route::get('calendar/items', [StudentCalendarController::class, 'index']);
             Route::get('slot-offers', [StudentSlotOfferController::class, 'index']);

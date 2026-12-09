@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\Storage;
@@ -235,6 +236,50 @@ class Student extends Model
     public function pickupPoints(): HasMany
     {
         return $this->hasMany(StudentPickupPoint::class);
+    }
+
+    /**
+     * Learner Terms versions this student has accepted in the app.
+     */
+    public function learnerTermsAcceptances(): HasMany
+    {
+        return $this->hasMany(LearnerTermsAcceptance::class);
+    }
+
+    /**
+     * The student's most recent Learner Terms acceptance (any version).
+     */
+    public function latestLearnerTermsAcceptance(): HasOne
+    {
+        return $this->hasOne(LearnerTermsAcceptance::class)->latestOfMany('accepted_at');
+    }
+
+    /**
+     * The default pickup point (or the first one) as a single line, e.g.
+     * "1 High Street, AB1 2CD", or null when the student has none. The
+     * postcode is left off when the address already contains it.
+     */
+    public function pickupLocationLine(): ?string
+    {
+        $pickupPoint = $this->pickupPoints()
+            ->orderByDesc('is_default')
+            ->orderBy('id')
+            ->first();
+
+        if (! $pickupPoint) {
+            return null;
+        }
+
+        $address = trim((string) preg_replace('/\s+/', ' ', (string) $pickupPoint->address));
+        $postcode = trim((string) preg_replace('/\s+/', ' ', (string) $pickupPoint->postcode));
+
+        if ($postcode !== '' && str_contains(strtoupper(str_replace(' ', '', $address)), strtoupper(str_replace(' ', '', $postcode)))) {
+            $postcode = '';
+        }
+
+        $line = implode(', ', array_filter([$address, $postcode], fn (string $part): bool => $part !== ''));
+
+        return $line !== '' ? $line : null;
     }
 
     /**

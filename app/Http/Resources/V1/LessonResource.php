@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources\V1;
 
+use App\Support\LessonDeletionFlags;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -30,6 +31,8 @@ class LessonResource extends JsonResource
             'start_time' => $this['start_time'],
             'end_time' => $this['end_time'],
             'status' => $this['status'],
+            // Lesson start time (UK) reached: sign-off opens then (same rule as the CRM and the sign-off endpoint).
+            'has_started' => $this['has_started'],
             'is_provisional' => $this['is_provisional'],
             'is_banked' => $this['is_banked'],
             'banked_at' => $this['banked_at'],
@@ -44,11 +47,20 @@ class LessonResource extends JsonResource
             'resources_count' => $this['resources_count'],
             'payment_status' => $this['payment_status'],
             'payment_mode' => $this['payment_mode'],
+            'booked_by_head_office' => $this['booked_by_head_office'],
+            // Same rule as Order::canBeCancelledBy(): instructors can only rearrange Head Office bookings.
+            'can_cancel' => ! ($request->user()?->isInstructor() === true && $this['booked_by_head_office']),
             'payment_breakdown' => $this['payment_breakdown'],
             'alternative_payment_allowed' => $this['alternative_payment_allowed'],
             'can_confirm_alternative_payment' => $this['can_confirm_alternative_payment'],
             'can_sign_off_with_alternative_payment' => $this['can_sign_off_with_alternative_payment'],
             'paid_by_alternative_method' => $this['paid_by_alternative_method'],
+            ...LessonDeletionFlags::build(
+                $this['deletion_request'] ?? null,
+                $this['deletion_blocker'] ?? null,
+                $this['instructor_id'] ?? null,
+                $request->user(),
+            ),
         ];
     }
 }

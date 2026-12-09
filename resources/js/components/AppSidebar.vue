@@ -4,10 +4,12 @@ import {
     ArrowRightLeft,
     Bell,
     BookOpen,
+    CalendarX,
     CalendarCheck,
     DatabaseZap,
     Mail,
     FileText,
+    GitMerge,
     GraduationCap,
     Inbox,
     LayoutGrid,
@@ -38,12 +40,14 @@ import {
 } from '@/components/ui/sidebar';
 import { useRole } from '@/composables/useRole';
 import { dashboard } from '@/routes';
+import { index as instructorMergesIndex } from '@/routes/instructor-merges';
 import { index as integrationsIndex } from '@/routes/integrations';
 import { index as instructorsIndex } from '@/routes/instructors';
 import { edit as profileEdit } from '@/routes/profile';
 import { index as discountCodesIndex } from '@/routes/discount-codes';
 import { index as packagesIndex } from '@/routes/packages';
 import { index as lessonsBookedIndex } from '@/routes/lessons-booked';
+import { index as lessonDeletionRequestsIndex } from '@/routes/lesson-deletion-requests';
 import { index as pupilsIndex } from '@/routes/pupils';
 import { index as reportsIndex } from '@/routes/reports';
 import { index as pushNotificationsIndex } from '@/routes/push-notifications';
@@ -95,6 +99,12 @@ const allNavItems: NavItem[] = [
         icon: ArrowRightLeft,
         roles: ['owner'],
         restrictedOwnerVisible: true,
+    },
+    {
+        title: 'Merge Instructors',
+        href: instructorMergesIndex(),
+        icon: GitMerge,
+        roles: ['owner'],
     },
     {
         title: 'Data Import',
@@ -170,6 +180,13 @@ const allNavItems: NavItem[] = [
         roles: ['instructor'],
     },
     {
+        title: 'Lesson Deletion Requests',
+        href: lessonDeletionRequestsIndex(),
+        icon: CalendarX,
+        roles: ['owner'],
+        restrictedOwnerVisible: true,
+    },
+    {
         title: 'Owner Access',
         href: ownersIndex(),
         icon: UserCog,
@@ -191,14 +208,26 @@ const allNavItems: NavItem[] = [
 // Filter nav items based on user role
 const page = usePage();
 
-const supportUnreadCount = computed(() => page.props.supportInbox?.unread_count ?? 0);
+const supportUnreadCount = computed(
+    () => page.props.supportInbox?.unread_count ?? 0,
+);
+const pendingLessonDeletionCount = computed(
+    () => page.props.lessonDeletionRequests?.pending_count ?? 0,
+);
+
+const navBadges = computed<Record<string, number>>(() => ({
+    'Support Messages': supportUnreadCount.value,
+    'Lesson Deletion Requests': pendingLessonDeletionCount.value,
+}));
 
 const mainNavItems = computed(() =>
     allNavItems
-        .filter((item) => canSeeNavItem(item.roles, item.restrictedOwnerVisible))
+        .filter((item) =>
+            canSeeNavItem(item.roles, item.restrictedOwnerVisible),
+        )
         .map((item) =>
-            item.title === 'Support Messages'
-                ? { ...item, badge: supportUnreadCount.value }
+            item.title in navBadges.value
+                ? { ...item, badge: navBadges.value[item.title] }
                 : item,
         ),
 );

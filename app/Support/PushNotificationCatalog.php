@@ -50,6 +50,14 @@ final class PushNotificationCatalog
                 'trigger' => 'The instructor re-sends a payment link from the app (not sent for staff bookings).',
             ],
             [
+                'key' => 'lesson_reminder',
+                'name' => 'Lesson tomorrow',
+                'audience' => 'learner',
+                'title' => 'Driving lesson tomorrow (or "Driving test tomorrow" for a practical test)',
+                'body' => 'Your lesson with {instructor} is tomorrow, {date}, at {time}. Pickup: {pickup}',
+                'trigger' => 'Once per lesson, between '.config('lessons.day_before_reminder.send_from', '18:00').' and '.config('lessons.day_before_reminder.send_until', '21:00').' (UK time) the evening before. Not sent for cancelled, unpaid (draft), banked or provisional lessons.',
+            ],
+            [
                 'key' => 'instructor_on_way',
                 'name' => 'Instructor on the way',
                 'audience' => 'learner',
@@ -80,6 +88,22 @@ final class PushNotificationCatalog
                 'title' => 'Lesson paid (or "Lessons paid" for a pay-in-full booking)',
                 'body' => '{pupil} has paid for their lesson on {date} at {time}. Pay in full: {pupil} has paid for {count} lessons, starting {date} at {time}.',
                 'trigger' => 'A lesson is marked as paid: a weekly lesson invoice or first weekly payment succeeds, or a pay-in-full booking is paid.',
+            ],
+            [
+                'key' => 'lesson_deletion_approved',
+                'name' => 'Lesson deletion approved',
+                'audience' => 'instructor',
+                'title' => 'Lesson deleted',
+                'body' => 'Your request was approved. The lesson with {pupil} on {date} at {time} has been deleted.',
+                'trigger' => "An owner approves the instructor's request to delete a past lesson.",
+            ],
+            [
+                'key' => 'lesson_deletion_rejected',
+                'name' => 'Lesson deletion rejected',
+                'audience' => 'instructor',
+                'title' => 'Deletion request rejected',
+                'body' => 'Your request to delete the lesson with {pupil} on {date} at {time} was rejected. The lesson has been kept.',
+                'trigger' => "An owner rejects the instructor's request to delete a past lesson.",
             ],
             [
                 'key' => 'miles_start',

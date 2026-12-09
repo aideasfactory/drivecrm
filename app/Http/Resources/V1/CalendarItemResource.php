@@ -9,6 +9,7 @@ use App\Enums\LessonStatus;
 use App\Enums\SlotOfferStatus;
 use App\Models\Lesson;
 use App\Support\AlternativePayments;
+use App\Support\LessonDeletionFlags;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Carbon;
@@ -63,10 +64,19 @@ class CalendarItemResource extends JsonResource
             'is_late_cancellation' => $this->isLateCancellation($lesson),
             // True when the booking is still awaiting its first payment: cancelling
             // any lesson cancels the whole booking (`scope` is ignored).
-            'awaiting_payment' => $lesson ? $lesson->order?->isPending() === true && ! $lesson->order->isImported() : null,
+            'awaiting_payment' => $this->isAwaitingPayment($lesson),
+            // When an unpaid booking is released if still not paid (ISO 8601),
+            // e.g. "Awaiting payment: cancels at 18:00". Null once paid.
+            'payment_hold_expires_at' => $this->isAwaitingPayment($lesson) === true
+                ? $lesson->order->payment_hold_expires_at?->toIso8601String()
+                : null,
             // True when the lesson can be taken out of the diary but kept in its
             // booking to rebook later (POST .../bank). False for an unpaid booking.
             'can_bank' => $lesson?->canBeBanked() === true,
+            // Booked by Head Office: an instructor can only move it (reschedule),
+            // not cancel it. `can_cancel` is false exactly then for instructors.
+            'booked_by_head_office' => $lesson?->order?->wasBookedByHeadOffice() === true,
+            'can_cancel' => $lesson?->order?->canBeCancelledBy($request->user()) ?? true,
             'package_name' => $lesson?->order?->package_name,
             // Alternative payment method (pupil pays the instructor directly, owner
             // switch on the pupil): what the instructor can do about payment.
@@ -76,6 +86,9 @@ class CalendarItemResource extends JsonResource
             'mileage' => $lesson?->mileage,
             'future_siblings_count' => $this->futureSiblingsCount($lesson),
             'has_open_offer' => $this->hasOpenOffer(),
+            // Instructor's request for Head Office to delete this past lesson
+            // (logged by mistake): pending state, and whether it can be asked for.
+            ...$this->deletionFlags($lesson, $request),
         ];
     }
 
@@ -163,6 +176,18 @@ class CalendarItemResource extends JsonResource
                 || ($lesson->order?->isUpfront() === true && ! $lesson->isDraft()));
     }
 
+    /**
+     * Whether the booking is still waiting for its first payment.
+     */
+    protected function isAwaitingPayment(?Lesson $lesson): ?bool
+    {
+        if (! $lesson) {
+            return null;
+        }
+
+        return $lesson->order?->isPending() === true && ! $lesson->order->isImported();
+    }
+
     protected function isLateCancellation(?Lesson $lesson): ?bool
     {
         if (! $lesson || $lesson->status === LessonStatus::COMPLETED) {
@@ -188,6 +213,22 @@ class CalendarItemResource extends JsonResource
                 && $sibling->payout === null
                 && $sibling->status !== LessonStatus::COMPLETED)
             ->count();
+    }
+
+    /**
+     * Deletion request flags for the booking's lesson. Only resolved when the
+     * lesson's pending request is eager-loaded (the calendar index endpoint),
+     * so other calendar responses don't query per item.
+     *
+     * @return array<string, mixed>
+     */
+    protected function deletionFlags(?Lesson $lesson, Request $request): array
+    {
+        if ($lesson && ! $lesson->relationLoaded('pendingDeletionRequest')) {
+            $lesson = null;
+        }
+
+        return LessonDeletionFlags::forLesson($lesson, $request->user());
     }
 
     protected function hasOpenOffer(): bool

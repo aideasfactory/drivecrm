@@ -10,13 +10,16 @@ declare(strict_types=1);
  *   then; slots are held for `learner_hold_minutes` from the moment they go
  *   to payment. Choosing a time on the booking form holds nothing.
  * - Instructor bookings email a payment link; slots are held until
- *   `instructor_hold_hours_before_lesson` before the first lesson.
+ *   `instructor_hold_hours_before_lesson` before the first lesson. A
+ *   short-notice booking made after that point is held until
+ *   `instructor_short_notice_hold_hours_before_lesson` before the lesson.
  * - Bookings-team (staff) bookings email a payment link; slots are held until
- *   midnight in `timezone`.
+ *   midnight in `timezone`, or `instructor_short_notice_hold_hours_before_lesson`
+ *   before the first lesson if that is sooner.
  * - Emailed-link holds are never shorter than `minimum_hold_minutes`.
- * - A paid lesson cancelled more than `late_cancellation_hours` before it
- *   starts is refunded. Inside that window the instructor chooses between
- *   refunding the pupil and being paid for the lesson.
+ * - Cancelling never refunds or pays out automatically: every paid cancelled
+ *   lesson goes to Head Office to refund or pay by hand. Cancelling fewer than
+ *   `late_cancellation_hours` before the lesson is flagged as late in that email.
  * - A weekly lesson invoice still unpaid `overdue_invoice_cancel_days` after
  *   the lesson date is voided, and no invoice is sent for a lesson older than
  *   that (`lessons:cancel-overdue-invoices`).
@@ -32,6 +35,8 @@ return [
     'minimum_hold_minutes' => (int) env('BOOKING_MINIMUM_HOLD_MINUTES', 15),
 
     'instructor_hold_hours_before_lesson' => (int) env('BOOKING_INSTRUCTOR_HOLD_HOURS_BEFORE_LESSON', 48),
+
+    'instructor_short_notice_hold_hours_before_lesson' => (int) env('BOOKING_INSTRUCTOR_SHORT_NOTICE_HOLD_HOURS_BEFORE_LESSON', 2),
 
     'weekly_payment_due_hours_before_lesson' => (int) env('BOOKING_WEEKLY_PAYMENT_DUE_HOURS_BEFORE_LESSON', 48),
 

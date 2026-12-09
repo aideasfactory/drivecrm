@@ -27,6 +27,8 @@
     - [Notify On Way](#post-apiv1instructorlessonslessonnotify-on-way)
     - [Notify Arrived](#post-apiv1instructorlessonslessonnotify-arrived)
     - [Update Mileage](#patch-apiv1instructorlessonslessonmileage)
+    - [Lesson Deletion Request (Create)](#post-apiv1instructorlessonslessondeletion-request)
+    - [Lesson Deletion Request (Cancel)](#delete-apiv1instructorlessonslessondeletion-request)
     - [Packages (List)](#get-apiv1instructorpackages)
     - [Packages (Create)](#post-apiv1instructorpackages)
     - [Packages (Update)](#put-apiv1instructorpackagespackage)
@@ -527,10 +529,36 @@ Returns the authenticated user's profile with role-specific data.
       "app_onboarding_step": 0,
       "app_onboarding_complete": false,
       "profile_picture_url": null
-    }
+    },
+    "learner_terms": null
   }
 }
 ```
+
+**`learner_terms`** (added 2026-11-25) — `null` for instructors. For students it is the Learner Terms gate,
+also returned on `POST /auth/login` and `POST /auth/register/student`:
+
+```json
+"learner_terms": {
+  "requires_acceptance": true,
+  "is_update": false,
+  "current_version": "1.0",
+  "current_published_at": "2026-11-25T09:00:00+00:00",
+  "accepted_version": null,
+  "accepted_at": null
+}
+```
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `requires_acceptance` | bool | `true` → show the full-screen terms screen before the home screen. `false` when the learner has accepted the current version, or when no version has been published yet |
+| `is_update` | bool | `true` when they accepted an **older** version → use the "We've updated our Learner Terms…" sub-text |
+| `current_version` | string\|null | Latest published version, `null` if none |
+| `current_published_at` | ISO 8601\|null | UK time |
+| `accepted_version` | string\|null | Version of their most recent acceptance |
+| `accepted_at` | ISO 8601\|null | When they accepted it, UK time |
+
+See [Student Learner Terms](#student-learner-terms) for the text and accept endpoints.
 
 ---
 
@@ -1561,6 +1589,153 @@ Records or updates the mileage (miles driven) for a lesson. The lesson must belo
   }
 }
 ```
+
+---
+
+#### `POST /api/v1/instructor/lessons/{lesson}/deletion-request`
+
+**Auth required:** Yes (Bearer token — instructor only)
+
+Asks Head Office to permanently delete a past lesson that was logged by mistake (a duplicate, or a lesson that never happened). The lesson is **not** deleted now: it stays in the diary with a "Deletion pending" tag until an owner or the bookings team approves (lesson deleted) or rejects (lesson kept) it in the CRM. The instructor gets a push either way (see **Push payloads** below). Pupils are never emailed. While the request is pending the lesson is not invoiced to the pupil; if it is rejected or withdrawn, normal weekly invoicing resumes.
+
+Only lessons where `can_request_deletion` is `true` can be requested. The rules are checked here **and again when Head Office approves**:
+
+- The lesson belongs to the instructor and has already started (UK time).
+- It is still `pending` — not signed off (`completed`), not cancelled, not a draft (unconfirmed) booking, not banked for rebooking.
+- No money has moved: no payout, no paid or refunded payment, no open Stripe invoice, not part of a booking paid upfront, not imported as paid, no instructor finance row linked to it. Cash lessons qualify (cash is only recorded at sign-off).
+- No other request for this lesson is pending.
+
+**Throttle:** 30 requests / minute.
+
+**URL Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `lesson` | integer | Lesson ID. Must belong to the authenticated instructor. |
+
+**Request Body:**
+
+| Field | Type | Required | Validation | Description |
+|-------|------|----------|------------|-------------|
+| `reason` | string | Yes | min:3, max:1000 | Why the lesson should be deleted. Field placeholder: *"Why should this lesson be deleted?"* |
+
+**Example Request:**
+```json
+{
+  "reason": "Duplicate - I logged this lesson twice."
+}
+```
+
+**Success Response:** `201 Created`
+```json
+{
+  "data": {
+    "id": 12,
+    "lesson_id": 345,
+    "status": "pending",
+    "reason": "Duplicate - I logged this lesson twice.",
+    "requested_at": "2026-11-20T10:08:22.000000Z",
+    "decided_at": null,
+    "cancelled_at": null
+  }
+}
+```
+
+**Error Response (not your lesson):** `403 Forbidden`
+```json
+{
+  "message": "This lesson does not belong to you."
+}
+```
+
+**Error Response (reason missing / too short / too long):** `422 Unprocessable Entity`
+```json
+{
+  "message": "Please say why this lesson should be deleted.",
+  "errors": {
+    "reason": ["Please say why this lesson should be deleted."]
+  }
+}
+```
+
+**Error Response (lesson not eligible, or already pending):** `422 Unprocessable Entity` — always under the `lesson` key. Show `message` as is.
+```json
+{
+  "message": "This lesson has been paid for, so it can't be deleted.",
+  "errors": {
+    "lesson": ["This lesson has been paid for, so it can't be deleted."]
+  }
+}
+```
+
+Possible `lesson` messages:
+
+| Message |
+|---------|
+| A deletion request is already pending for this lesson. |
+| This lesson has been cancelled, so there is nothing to delete. |
+| This lesson has been signed off, so it can't be deleted. |
+| This lesson's booking hasn't been confirmed, so it can't be deleted. |
+| This lesson is waiting to be rebooked, so it can't be deleted. |
+| This lesson hasn't happened yet. Cancel it from the diary instead. |
+| This lesson has an instructor payout, so it can't be deleted. |
+| This lesson has been paid for, so it can't be deleted. |
+| This lesson has a refunded payment, so it can't be deleted. |
+| This lesson has an open invoice the pupil could still pay, so it can't be deleted until the invoice is cancelled. |
+| This lesson was paid for upfront as part of its booking, so it can't be deleted. |
+| This lesson was imported as paid from the previous system, so it can't be deleted. |
+| This lesson has a payment recorded in the instructor's finances, so it can't be deleted. |
+
+**Deletion fields on lesson payloads (additive).** Returned on every instructor-facing lesson object: `GET /instructor/lessons`, `GET /instructor/lessons/{date}`, `GET /students/{student}/lessons`, `GET /students/{student}/lessons/{lesson}` and `GET /instructor/calendar/items` (on the calendar item, for its lesson). For pupils, and for calendar items without a lesson, the fields are always `false` / `null`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `deletion_pending` | boolean | A deletion request is waiting for Head Office. Show the **"Deletion pending"** tag and keep the lesson visible. |
+| `deletion_request` | object\|null | The pending request: `{ "id": 12, "status": "pending", "reason": "…", "requested_at": "2026-11-20T10:08:22.000000Z" }`. `null` when nothing is pending. |
+| `can_request_deletion` | boolean | Show the **"Request deletion"** button. `true` only for the lesson's own instructor, when nothing is pending and the lesson meets the rules above. |
+| `deletion_blocked_reason` | string\|null | Why the lesson can't be deleted (one of the messages above, except "already pending"). `null` when it can be requested or a request is pending. Optional to show; useful as helper text. |
+
+---
+
+#### `DELETE /api/v1/instructor/lessons/{lesson}/deletion-request`
+
+**Auth required:** Yes (Bearer token — instructor only)
+
+Withdraws the instructor's pending deletion request. The lesson stays as it is and the "Deletion pending" tag goes away (`deletion_pending: false`, `can_request_deletion` back to `true` if the lesson still qualifies). The withdrawn request is kept for the audit trail with status `cancelled`. No push is sent.
+
+**Throttle:** 30 requests / minute.
+
+**Request Body:** None
+
+**Success Response:** `200 OK`
+```json
+{
+  "message": "Deletion request cancelled."
+}
+```
+
+**Error Response (not your lesson):** `403 Forbidden`
+```json
+{
+  "message": "This lesson does not belong to you."
+}
+```
+
+**Error Response (nothing pending — e.g. Head Office already decided):** `404 Not Found`
+```json
+{
+  "message": "No pending deletion request found for this lesson."
+}
+```
+
+**Push payloads (instructor).** Queued to the instructor's user when Head Office decides, only when they have an Expo token; delivered by `push:send-queued`.
+
+| Decision | Title | Body | `data` |
+|----------|-------|------|--------|
+| Approved | Lesson deleted | Your request was approved. The lesson with {pupil} on {Tue 17 Nov at 10:00} has been deleted. | `{ "type": "lesson_deletion_approved", "lesson_deletion_request_id": 12, "lesson_id": 345, "student_id": 7, "lesson_date": "2026-11-17", "lesson_start_time": "10:00" }` |
+| Rejected | Deletion request rejected | Your request to delete the lesson with {pupil} on {Tue 17 Nov at 10:00} was rejected. The lesson has been kept. | `{ "type": "lesson_deletion_rejected", "lesson_deletion_request_id": 12, "lesson_id": 345, "student_id": 7, "lesson_date": "2026-11-17", "lesson_start_time": "10:00" }` |
+
+On `lesson_deletion_approved` the lesson no longer exists (`lesson_id` is for matching only; fetching it returns `404`) — refresh the diary or the pupil's lesson list. On `lesson_deletion_rejected`, open the lesson (`GET /students/{student_id}/lessons/{lesson_id}`) or refresh the diary for `lesson_date`. `student_id` may be `null` if the pupil record was removed.
 
 ---
 
@@ -2777,6 +2952,8 @@ Returns the authenticated instructor's calendar items for a specific date, **or*
 | `student_name` | string\|null | Full name of the student the slot is for. Populated for `booked`, `completed` and `reserved`, and for a `draft` the instructor or Head Office booked (so always set when `can_confirm_alternative_payment` is `true`). **`null` on a `draft` from the pupil's own website/app checkout** (first payment not taken) so the diary shows a hold rather than a named booking. |
 | `is_paid` | boolean\|null | `true` when the lesson is paid (weekly per-lesson payment settled, or a confirmed upfront order). **A `draft` is upfront-but-awaiting-payment, so it returns `false`.** Use this to show a paid/refund hint on cancel. |
 | `is_late_cancellation` | boolean\|null | `true` when cancelling now is **less than 48 hours** before the lesson starts (UK time). Informational only: late cancellations are never paid out to the instructor, and Head Office is told how much notice was given. `null` for availability slots and completed lessons |
+| `awaiting_payment` | boolean\|null | `true` when the booking is still waiting for its **first payment** (order `pending`, not imported). Cancelling any lesson then cancels the whole booking (`scope` is ignored). `null` for availability slots |
+| `payment_hold_expires_at` | string\|null | ISO 8601 time the unpaid booking is **released** (lessons removed, slots freed) if the first payment still hasn't been made. Set only when `awaiting_payment` is `true`, otherwise `null`. Show it on the lesson, in UK time, e.g. *"Awaiting payment: cancels at 18:00"* (add the day when it isn't today, e.g. *"cancels at 18:00 on Fri 20 Nov"*). Same value as `payment_hold_expires_at` on the order object. How long the hold lasts: instructor bookings until 48 hours before the first lesson; booked inside 48 hours, until **2 hours** before it; booked inside 2 hours, 15 minutes from booking. Head Office bookings until UK midnight (min. 15 minutes). Learners' own checkout 10 minutes |
 | `is_paid` | boolean\|null | `true` when the lesson is paid (weekly per-lesson payment settled, a confirmed upfront order, an imported order, or a **cash** order). **A `draft` is upfront-but-awaiting-payment, so it returns `false`.** Use this to show a paid/refund hint on cancel. |
 | `is_cash` | boolean\|null | `true` when the pupil pays the instructor **in cash** at the lesson (order `payment_mode: "cash"`, no Stripe). Show "Cash – collect £X" using `amount_pence`, and **never** show the Refund Lesson tickbox for it (nothing was paid through us — the server ignores `refund_lesson` for cash lessons). `null` for availability slots |
 | `alternative_payment_allowed` | boolean\|null | Head Office has turned on alternative payments for the pupil (pays the instructor directly, e.g. cash) **and** this is a weekly or pay-in-full booking. Show a "Pays by alternative method" badge. `null` when there is no lesson |
@@ -2785,6 +2962,8 @@ Returns the authenticated instructor's calendar items for a specific date, **or*
 | `paid_by_alternative_method` | boolean\|null | Lesson was recorded as paid by an alternative method (no payout): at sign-off for weekly bookings, or when a pay-in-full booking was confirmed. `null` when there is no lesson |
 | `is_provisional` | boolean | **Provisional (clashing) lesson.** A later week of a package booked onto a time that was already taken. It is listed alongside the item it clashes with (same or overlapping time). Show it with the provisional treatment and the label *"Provisional booking – DRIVE team speaking to customer"*. The instructor doesn't need to do anything. `false` when there is no lesson. Clears when the lesson is moved or cancelled, or when the DRIVE team confirms it |
 | `can_bank` | boolean | The lesson can be taken out of the diary but kept in its booking to rebook later (`POST /calendar/items/{calendarItem}/bank`). `true` only for an open lesson on a confirmed booking with no payout; `false` for unpaid bookings and when there is no lesson. Show "Rebook later (keep in package)" on the lesson's action sheet when `true` |
+| `booked_by_head_office` | boolean | The booking was made by Head Office (the bookings team, e.g. staff onboarding a learner) — not by the instructor or the learner. `false` when there is no lesson |
+| `can_cancel` | boolean | Whether the signed-in user may cancel this booking. `false` for an instructor when `booked_by_head_office` is `true`: hide **Cancel** and show **Reschedule** instead, which first shows *"This lesson can only be rearranged, to cancel please contact support."* and then opens the normal move flow (`PUT /calendar/items/{calendarItem}`). `true` when there is no lesson. Other rules (completed / paid-out lessons) still apply |
 | `package_name` | string\|null | The lesson's package. Use it on the cancel sheet: *"This lesson leaves the {package_name} booking for good"* |
 | `provisional_handled_by` | string\|null | Who rearranges a provisional lesson. `instructor` when the instructor booked the clash themselves (instructor app, or the CRM signed in as the instructor): label *"Double booked – please rearrange with the pupil"* and ask the instructor to contact the pupil. `drive_team` otherwise (pupil, website or bookings team): keep *"Provisional booking – DRIVE team speaking to customer"*. `null` when the lesson is not provisional |
 | `is_late_cancellation` | boolean\|null | `true` when cancelling now is **less than 48 hours** before the lesson starts (UK time). When `true` **and** `is_paid` is `true`, the cancel sheet shows a **Refund Lesson** tickbox (sent as `refund_lesson` on DELETE). `null` for availability slots and completed lessons |
@@ -3223,6 +3402,11 @@ DELETE /api/v1/instructor/calendar/items/42
 ```
 Other messages with the same shape: `"Payment for this booking has just come through. Refresh and cancel again to refund it."` and `"We couldn't cancel the payment request for the lesson on 12 Nov 2026. Please try again in a minute."`
 
+**Error — Booked by Head Office (403):** an instructor can't cancel a booking Head Office made (`can_cancel: false` on the diary item); nothing is cancelled. Show the message and offer Reschedule. `reason_code` / `reason` are still validated first, so a request without them gets the 422s above.
+```json
+{ "message": "This lesson can only be rearranged, to cancel please contact support." }
+```
+
 **Error — Not found / not owned (404):**
 ```json
 {
@@ -3426,6 +3610,8 @@ Cancels a banked lesson for good instead of rebooking it. Same outcome as cancel
 
 **Error (422):** `{ "message": "This lesson is not waiting to be rebooked." }`, or validation errors. **403** when not your lesson.
 
+**Error — Booked by Head Office (403):** `{ "message": "This lesson can only be rearranged, to cancel please contact support." }`. The banked lesson's `can_cancel` is `false` (on `GET /instructor/banked-lessons`); hide "Cancel lesson" and keep Rebook.
+
 ---
 
 #### `POST /api/v1/instructor/calendar/items/{calendarItem}/offers`
@@ -3520,6 +3706,7 @@ Once created, the offer is `open`. Active students with an Expo push token are q
 - Neither `package_id` nor `one_off_price_pence` supplied, or both supplied.
 - Slot is not empty availability, already booked, or no longer available.
 - `package_id` is not one of this instructor's active packages.
+- Slot is shorter than 2 hours (`errors.calendar_item`: "Lessons are 2 hours. Only a 2-hour slot can be offered.").
 
 **Error — Not found / not owned (404):**
 ```json
@@ -3652,7 +3839,7 @@ Returns the active packages belonging to the authenticated student's attached in
 
 **Auth required:** Yes (Bearer token — student only)
 
-Returns available calendar slots for the authenticated student's attached instructor on a given date. Unlike the instructor endpoint, this route always filters to **available slots only** and **excludes drafts** — students cannot see travel items, practical test items, unavailable slots, or draft items.
+Returns available calendar slots for the authenticated student's attached instructor on a given date. Unlike the instructor endpoint, this route always filters to **available slots only** and **excludes drafts** — students cannot see travel items, practical test items, unavailable slots, draft items, or slots shorter than 2 hours (lessons are always 2 hours).
 
 **Query Parameters:**
 
@@ -3937,6 +4124,89 @@ Duration is derived from each lesson's `start_time` and `end_time`.
 - Each resource includes an `is_watched` boolean based on the `resource_watches` table
 - Ordered by most recently suggested first
 - Returns all suggested resources (not paginated)
+
+---
+
+### Student Learner Terms
+
+The DRIVE+ Learner Terms and Conditions every learner must accept in the app. The text is written and versioned
+in the CRM (Settings → Learner Terms). A published version is never edited; publishing a new one sets
+`learner_terms.requires_acceptance` back to `true` for everyone. Web checkout does **not** count as accepting
+these terms, so a learner who booked on the website still sees the screen on their first app sign-in.
+
+---
+
+#### `GET /api/v1/student/terms`
+
+**Auth required:** Yes (Bearer token — student only; `403` for instructors)
+
+The current terms text and the learner's own acceptance. Used by the onboarding terms screen and the read-only
+Profile → Terms and Conditions page.
+
+**Success Response:** `200 OK`
+```json
+{
+  "data": {
+    "version": "1.0",
+    "published_at": "2026-11-25T09:00:00+00:00",
+    "body_markdown": "# DRIVE+ Learner Terms and Conditions\n\n## 1. About us\n\n1.1 DRIVE Driving School ...",
+    "privacy_policy_url": "https://drivecrm.test/privacy-policy",
+    "requires_acceptance": false,
+    "is_update": false,
+    "acceptance": {
+      "version": "1.0",
+      "accepted_at": "2026-11-25T14:02:11+00:00",
+      "platform": "ios",
+      "app_version": "2.4.1"
+    }
+  }
+}
+```
+
+| Field | Notes |
+|-------|-------|
+| `version`, `published_at`, `body_markdown` | `null` when nothing is published yet (then `requires_acceptance` is `false`) |
+| `body_markdown` | CommonMark: `#`/`##`/`###` headings, paragraphs, `**bold**`, `-`/`1.` lists, links. Render with a Markdown component that respects the device font scale |
+| `privacy_policy_url` | Open in an in-app browser |
+| `acceptance` | The learner's most recent acceptance (may be an older version), or `null` |
+
+---
+
+#### `POST /api/v1/student/terms/accept`
+
+**Auth required:** Yes (Bearer token — student only; `403` for instructors)
+
+Records that the learner tapped **I agree**. The server stamps the time. Accepting the same version twice is
+safe and returns the original record.
+
+**Request Body:**
+```json
+{
+  "version": "1.0",
+  "platform": "ios",
+  "app_version": "2.4.1"
+}
+```
+
+| Field | Type | Required | Notes |
+|-------|------|----------|-------|
+| `version` | string | Yes | The `version` the screen showed (from `GET /student/terms`) |
+| `platform` | string | Yes | `ios` or `android` |
+| `app_version` | string | No | App version string, max 30 chars |
+
+**Success Response:** `200 OK` — same body as `GET /api/v1/student/terms`, now with `requires_acceptance: false`
+and `acceptance` filled in.
+
+**Error Responses:**
+
+| Status | When | Body |
+|--------|------|------|
+| `409` | A newer version was published while the learner was reading (or none is published) | `{ "message": "Our Learner Terms have been updated. Please read the latest version and accept again.", "current_version": "1.1" }` — reload `GET /student/terms`, scroll state resets |
+| `422` | Validation (missing `version`, bad `platform`) | Standard validation error |
+| `403` | Not a student | `{ "message": "This action is unauthorized." }` |
+
+**App action:** on any non-2xx (or no network) show *"Something went wrong, please try again"* and keep the
+learner on the terms screen. Only leave the screen after a `200`.
 
 ---
 
@@ -4842,6 +5112,7 @@ Returns lessons for a given student across all their orders. Supports optional f
 | `start_time` | string\|null | Start time (HH:MM) |
 | `end_time` | string\|null | End time (HH:MM) |
 | `status` | string | Lesson status: `pending`, `completed`, `draft` (only when `include_drafts=true`) or `cancelled` (only when `include_cancelled=true`) |
+| `has_started` | boolean | The lesson's start time (UK) has been reached. `false` for a banked lesson; `true` for a lesson with no date. **This is the sign-off rule** (same as the CRM and enforced by `POST .../sign-off`): show Sign Off when `status === "pending"` && `has_started` && (`payment_status === "paid"` \|\| `can_sign_off_with_alternative_payment`). Don't wait for the end time, and don't use `card_status === "needs_sign_off"` (that only appears the day after) |
 | `completed_at` | string\|null | ISO 8601 timestamp when lesson was completed |
 | `cancelled_at` | string\|null | ISO 8601 timestamp when the lesson was cancelled. `null` for lessons that aren't cancelled, and for older cancellations recorded before this was stored |
 | `cancellation_reason_label` | string\|null | Human label of the cancellation reason, e.g. `"Pupil unwell"`. `null` when not cancelled or no reason code was recorded |
@@ -4857,6 +5128,8 @@ Returns lessons for a given student across all their orders. Supports optional f
 | `paid_by_alternative_method` | boolean\|null | Lesson was recorded as paid by an alternative method (no payout): at sign-off for weekly bookings, or when a pay-in-full booking was confirmed. `null` when there is no lesson |
 | `is_provisional` | boolean | **Provisional (clashing) lesson.** A later week of a package booked onto a time that was already taken. Show the *"Potential clash – the DRIVE team will be in touch"* card. Clears when the lesson is moved or cancelled, or when the DRIVE team confirms it |
 | `is_banked` | boolean | **Kept to rebook later.** The instructor took the lesson out of the diary but kept it in the booking at the price paid. `date`, `start_time`, `end_time` are `null` and `card_status` is `banked` until the instructor rebooks it. It can't be signed off |
+| `booked_by_head_office` | boolean | The booking was made by Head Office (bookings team), not the instructor or the learner |
+| `can_cancel` | boolean | Whether the signed-in user may cancel the lesson. `false` for the instructor when `booked_by_head_office` is `true`: show **Reschedule** (with *"This lesson can only be rearranged, to cancel please contact support."*) instead of Cancel. Always `true` for pupils and owners |
 | `banked_at` | string\|null | When it was banked (ISO 8601) |
 | `banked_expires_at` | string\|null | Rebook-by date (ISO 8601): not rebooked by then, it is cancelled and refunded automatically |
 | `provisional_handled_by` | string\|null | Who rearranges a provisional lesson. `instructor` when the pupil's instructor booked the clash: show *"Potential clash – your instructor will be in touch"*. `drive_team` otherwise: keep *"Potential clash – the DRIVE team will be in touch"*. `null` when the lesson is not provisional |
@@ -4882,7 +5155,7 @@ The parts always add up to `total_pence`. They are pro-rated from the order's st
 |-------|-------|-----------|
 | `signed_off` | Green | Past lesson that has been completed/signed off |
 | `needs_sign_off` | Red | Past lesson not yet signed off (`completed_at` is null). **Do not** gate this on `has_reflective_log` — that four-prompt log is leftover and is not part of sign-off. |
-| `current` | Orange | The next lesson (today or future) — the one to sign off next |
+| `current` | Orange | The next lesson (today or future) — the one to sign off next. On the lesson day it can be signed off once `has_started` is `true` |
 | `upcoming` | Blue | Future lessons beyond the next one |
 | `draft` | Grey | Booking (upfront or weekly) awaiting its first payment. Only returned when `include_drafts=true`. Draft lessons never consume the `current` slot — the "next lesson to sign off" is still the next non-draft lesson. |
 | `banked` | Grey | Kept in the booking to rebook later (`is_banked: true`, no date). Pupil: *"Your instructor will rebook this lesson. It stays in your booking at the price you paid."* Instructor: show a **Rebook** action. Never offer sign-off. |
@@ -4894,7 +5167,7 @@ The parts always add up to `total_pence`. They are pro-rated from the order's st
 
 **Auth required:** Yes (Bearer token — student or instructor)
 
-Returns full detail for a single lesson belonging to a student. The lesson must belong to the student via one of their orders — otherwise a 404 is returned.
+Returns full detail for a single lesson belonging to a student. The lesson must belong to the student via one of their orders — otherwise a 404 is returned. Access: the pupil, the pupil's current instructor, **or the instructor the lesson belongs to** (so a former instructor can open a lesson they taught before a transfer, e.g. from their diary, to sign it off). The former instructor only gets *that* lesson; the lessons index stays current-instructor only.
 
 **Draft lessons ARE returned by this endpoint** (unlike the index, which requires `include_drafts=true`). Tapping a draft card from the instructor's pupil view therefore resolves. Cancelled lessons still return 404. A draft lesson comes back with `status: "draft"` and `card_status: "draft"`. For `payment_mode: "upfront"`, `payment_status` is `null` (no payment record exists until Stripe Checkout completes — same as the index). For `payment_mode: "weekly"`, `payment_status` is `"due"` (the weekly payment rows are created at booking). Sign-off remains impossible for drafts: `POST .../sign-off` only accepts `pending` lessons and returns 404 for a draft.
 
@@ -5004,6 +5277,8 @@ Instructor responses are unchanged.
 | `paid_by_alternative_method` | boolean\|null | Lesson was recorded as paid by an alternative method (no payout): at sign-off for weekly bookings, or when a pay-in-full booking was confirmed. `null` when there is no lesson |
 | `is_provisional` | boolean | **Provisional (clashing) lesson.** A later week of a package booked onto a time that was already taken. Show the *"Potential clash – the DRIVE team will be in touch"* card. Clears when the lesson is moved or cancelled, or when the DRIVE team confirms it |
 | `is_banked` | boolean | **Kept to rebook later.** The instructor took the lesson out of the diary but kept it in the booking at the price paid. `date`, `start_time`, `end_time` are `null` and `card_status` is `banked` until the instructor rebooks it. It can't be signed off |
+| `booked_by_head_office` | boolean | The booking was made by Head Office (bookings team), not the instructor or the learner |
+| `can_cancel` | boolean | Whether the signed-in user may cancel the lesson. `false` for the instructor when `booked_by_head_office` is `true`: show **Reschedule** (with *"This lesson can only be rearranged, to cancel please contact support."*) instead of Cancel. Always `true` for pupils and owners |
 | `banked_at` | string\|null | When it was banked (ISO 8601) |
 | `banked_expires_at` | string\|null | Rebook-by date (ISO 8601): not rebooked by then, it is cancelled and refunded automatically |
 | `provisional_handled_by` | string\|null | Who rearranges a provisional lesson. `instructor` when the pupil's instructor booked the clash: show *"Potential clash – your instructor will be in touch"*. `drive_team` otherwise: keep *"Potential clash – the DRIVE team will be in touch"*. `null` when the lesson is not provisional |
@@ -5051,6 +5326,8 @@ Instructor responses are unchanged.
 #### `POST /api/v1/students/{student}/lessons/{lesson}/sign-off`
 
 **Auth required:** Yes (Bearer token — instructor only)
+
+**Who may sign off:** the pupil's current instructor, **or the instructor the lesson belongs to** (`lessons.instructor_id`). The second covers a lesson taught before the pupil was transferred to someone else. The payout always goes to the lesson's instructor. Anyone else gets `403`.
 
 Sign off a lesson as completed. **Same contract and pipeline as admin CRM:** body is `{ "summary": "..." }` only. The four-prompt reflective log is leftover and is **not** required — do not collect it or gate on `has_reflective_log`.
 
@@ -5118,6 +5395,8 @@ The confirmation (who, when) is written to the pupil's and instructor's activity
   }
 }
 ```
+
+**Not started yet:** `422` with `This lesson can't be signed off until it has started (19 Nov 2026 at 14:00).` Sign-off opens at the lesson's **start time** (UK), the same rule as the CRM. It does not wait for the end time, so an instructor can finish a few minutes early and write the notes up with the pupil. Use `has_started` on the lesson to decide whether to show Sign Off. Checked before anything changes (no invoice voided, no payout).
 
 Other 422 messages are the existing pipeline messages (unpaid weekly/upfront, instructor not onboarded for payouts).
 
@@ -5953,6 +6232,20 @@ A student-initiated `weekly` booking returns the same shape as the student-initi
   "errors": {
     "package_id": ["The package id field is required."],
     "payment_mode": ["The payment mode field is required."]
+  }
+}
+```
+
+**Error Response (lesson shorter than 2 hours):** `422 Unprocessable Entity`
+
+Every lesson is 2 hours (only driving tests are shorter, and they're booked through the diary, not this endpoint). A
+`calendar_item_id` slot shorter than 120 minutes returns the error on `calendar_item_id`. Typed `start_time` /
+`end_time` less than 120 minutes apart return it on `end_time`.
+```json
+{
+  "message": "Lessons are 2 hours. This slot is too short — please choose a 2-hour slot.",
+  "errors": {
+    "calendar_item_id": ["Lessons are 2 hours. This slot is too short — please choose a 2-hour slot."]
   }
 }
 ```
@@ -7073,6 +7366,7 @@ Removes the user's stored Expo push token so no more push notifications are sent
 |-------|-------|------|--------------|
 | New in-app message received | `"New message from {sender name}"` | First 140 chars of the message text | `{ type: "message", message_id, from_user_id }` |
 | Weekly-payment reminder issued (booking-time and on prior-lesson sign-off) | `"Time to pay for your lesson"` | `"Check your email to pay for your upcoming lesson on {Day D Mon}."` | `{ type: "lesson_payment", lesson_payment_id, lesson_id, hosted_invoice_url }` |
+| Lesson tomorrow (learner) — once per lesson, queued between 18:00 and 21:00 UK time the evening before (`reminders:lesson-day-before`) | `"Driving lesson tomorrow"` (`"Driving test tomorrow"` when `is_practical_test`) | `"Your lesson with {Instructor name} is tomorrow, {Friday 20 November}, at {HH:MM}. Pickup: {address, postcode}"` (test: `"Your driving test with …"`; instructor and pickup parts left out when unknown) | `{ type: "lesson_reminder", lesson_id, student_id, date: "YYYY-MM-DD", start_time: "HH:MM", end_time: "HH:MM"\|null, is_practical_test, instructor_name\|null, pickup\|null }` — open the lesson with `GET /api/v1/students/{student_id}/lessons/{lesson_id}` |
 | Lesson marked as paid (instructor) — weekly lesson invoice paid, first weekly payment, or pay-in-full booking paid | `"Lesson paid"` (`"Lessons paid"` for pay in full) | `"{Pupil name} has paid for their lesson on {Day D Mon} at {HH:MM}."` — pay in full: `"{Pupil name} has paid for {n} lessons, starting {Day D Mon} at {HH:MM}."` | `{ type: "lesson_paid", lesson_id, lesson_ids, lesson_payment_ids, student_id }` (`lesson_id` is the earliest paid lesson) |
 
 **Direct in-app messages** (pupil ↔ instructor, and support chats) are pushed **immediately** when the message is sent, at Expo `priority: "high"` so Android doesn't defer them in Doze; the row is still recorded in `push_notifications` (`sent` / `failed`). A failed immediate send is not retried. All other pushes — including broadcast messages and the "on my way" / "arrived" lesson status messages — are queued to the `push_notifications` table and delivered by the every-minute `push:send-queued` cron (so up to ~60s latency is normal; rows younger than 15s wait for the next run). Email and in-app delivery are unaffected by push success or failure — push is a strictly additive layer.
@@ -7176,6 +7470,8 @@ The `role` field is always returned in user responses. Use it to determine which
 | POST | `/api/v1/student/slot-offers/{slotOffer}/accept` | Yes | Student | Accept/book a short-notice offer (first booking wins) |
 | GET | `/api/v1/student/instructor` | Yes | Student | View attached instructor's public profile |
 | GET | `/api/v1/student/dashboard` | Yes | Student | Student dashboard data (practice hours, suggested resources) |
+| GET | `/api/v1/student/terms` | Yes | Student | Current Learner Terms text + the learner's acceptance |
+| POST | `/api/v1/student/terms/accept` | Yes | Student | Accept the current Learner Terms version |
 | GET | `/api/v1/student/resource-summary` | Yes | Student | Aggregated resource dashboard (recent activity, stats, progress, tips) |
 | GET | `/api/v1/student/resources` | Yes | Student | Full resource library (folder tree + my resources + watched flags) |
 | GET | `/api/v1/student/resources/{resource}` | Yes | Student | Single resource detail with video/file URL |
@@ -7235,7 +7531,7 @@ The `role` field is always returned in user responses. Use it to determine which
 
 ## Mock Tests
 
-Mock theory test system. Students take randomised 50-question tests from a bank of ~2,923 questions across 4 categories (Car, ADI, Motorcycle, LGV-PCV). Records every answer for per-category performance tracking.
+Mock theory test system. Students take randomised 50-question tests from the **Car bank only**: the 758 questions in the DVSA "Car (Cat B) QB Feb 2026" spreadsheet (synced with `php artisan mock-tests:import-car-bank`). Motorcycle-only, LGV-PCV and ADI questions are still in the database so old answers keep working, but no endpoint serves them to pupils. Records every answer for per-topic performance tracking.
 
 Two modes with different answer-visibility rules:
 - **Test mode** (`start` → `submit` → `review`): questions are served WITHOUT correct answers; scoring is server-side; answers are revealed only in the post-submission review.
@@ -7312,7 +7608,7 @@ Returns aggregated mock test statistics for the authenticated student. Includes 
 
 | Param | Type | Required | Description |
 |-------|------|----------|-------------|
-| category | string | No | Filter to a specific category: `Car`, `ADI`, `Motorcycle`, `LGV-PCV` |
+| category | string | No | Filter to a specific category: `Car` or `Mixed` (old values `ADI`, `Motorcycle`, `LGV-PCV` only match old tests). `category_performance` only counts answers to Car-bank questions. |
 
 **Response (200):**
 
@@ -7357,7 +7653,7 @@ Returns aggregated mock test statistics for the authenticated student. Includes 
 
 ### `GET /api/v1/student/mock-tests/categories`
 
-Returns the question-bank index: every category with its total question count and its topics, each with a per-topic question count. Drives the practise/revision navigation UI — the app should read category names from here rather than hard-coding them, then pass the chosen `category` string to the `questions` or `start` endpoints. Cached server-side (10 min) — the bank only changes via seeding.
+Returns the question-bank index: every category with its total question count and its topics, each with a per-topic question count. Drives the practise/revision navigation UI — the app should read category names from here rather than hard-coding them, then pass the chosen `category` string to the `questions` or `start` endpoints. Cached server-side (10 min). `mock-tests:import-car-bank` clears this cache. Only returns the `Car` category.
 
 **Auth:** Bearer token (student role)
 
@@ -7369,18 +7665,11 @@ Returns the question-bank index: every category with its total question count an
     "categories": [
       {
         "category": "Car",
-        "total_questions": 732,
+        "total_questions": 758,
         "topics": [
-          { "topic": "Alertness", "total_questions": 32 },
-          { "topic": "Attitude", "total_questions": 41 },
-          { "topic": "Road and traffic signs", "total_questions": 118 }
-        ]
-      },
-      {
-        "category": "Motorcycle",
-        "total_questions": 690,
-        "topics": [
-          { "topic": "Alertness", "total_questions": 28 }
+          { "topic": "Alertness", "total_questions": 26 },
+          { "topic": "Attitude", "total_questions": 38 },
+          { "topic": "Road and traffic signs", "total_questions": 134 }
         ]
       }
     ]
@@ -7390,7 +7679,7 @@ Returns the question-bank index: every category with its total question count an
 
 **Notes:**
 - If the app only needs the category names (e.g. the practise section picker), use `data.categories[*].category` and ignore the counts.
-- Categories are the 4 bank licence types (`Car`, `ADI`, `Motorcycle`, `LGV-PCV`) — `Mixed` is not a bank category (it's only a label stored on tests started without a category filter).
+- The only bank category is `Car` (since 2026-11-20). `Mixed` is not a bank category. It's only a label stored on tests started without a category, and those tests now draw from the Car bank too.
 
 ---
 
@@ -7404,7 +7693,7 @@ Returns ALL questions for a category (optionally narrowed to a topic), paginated
 
 | Param | Type | Required | Validation | Description |
 |-------|------|----------|------------|-------------|
-| category | string | Yes | `in:Car,ADI,Motorcycle,LGV-PCV` | Category to revise |
+| category | string | Yes | `in:Car` | Category to revise. Anything else returns `422`. |
 | topic | string | No | max:100 | Narrow to one topic (e.g. "Alertness") |
 | per_page | integer | No | min:1, max:100 | Page size (default 20) |
 | page | integer | No | — | Page number (standard Laravel pagination) |
@@ -7508,7 +7797,7 @@ Starts a new test. Generates random questions (default 50, configurable per requ
 
 | Field | Type | Required | Validation | Description |
 |-------|------|----------|------------|-------------|
-| category | string | No | `in:Car,ADI,Motorcycle,LGV-PCV` | Question bank to draw from. Omit for a mixed test across all categories. |
+| category | string | No | `in:Car` | Question bank to draw from. Omit for a "Mixed" test, which is stored as `Mixed` but also draws only from the Car bank. Anything else returns `422`. |
 | topic | string | No | max:100 | Filter to a specific topic (e.g. "Alertness", "Road and traffic signs") |
 | mode | string | No | `in:mock,practice` | `mock` (default) counts toward stats/badges and is pass/fail; `practice` is excluded from stats/badges and never pass/fail. |
 | question_count | integer | No | min:5, max:50 | Number of questions to generate (default: server config, normally 50). Use smaller values for short practise runs. |
@@ -8463,6 +8752,16 @@ Bulk-upserts scores for a student. One request per save click (payload holds eve
 | 2026-11-15 | **Instant message pushes.** Direct-message pushes (pupil ↔ instructor, support) are now sent immediately at Expo `priority: "high"` instead of waiting up to ~60s for `push:send-queued`. Broadcast and lesson status pushes are still queued. Title, body and data payload (`{ type: "message", message_id, from_user_id }`) are unchanged. No request/response changes. **App action:** none beyond handling the tap (open the chat). | Push notifications, Messages (send) |
 | 2026-11-15 | **Finance export (CSV).** New `POST /api/v1/instructor/finances/export` with `from`, `to` (required, YYYY-MM-DD) and `delivery` (`email` default \| `download`). Exports the instructor's payments (incl. lesson income), expenses and mileage in the range as one CSV — same rows as `/finances/summary`. `email` → `202` JSON with `email`, `from`, `to`, `counts`; the CSV is emailed as an attachment. `download` → `200` `text/csv` attachment. Rate limited to 10/min. Additive only. **App action:** add an Export button to the Finances screen with a date-range picker that calls this endpoint (default `email`) and shows `message` on success. | Instructor Finances (export) |
 | 2026-11-18 | **Calendar sync (subscribable .ics feed).** New `GET /api/v1/instructor/calendar-feed` → `{ "data": { "url", "webcal_url", "google_url" } }` and `POST /api/v1/instructor/calendar-feed/reset` (same shape, new links; old URL 404s; 10/min). The URL is a public, token-secured `GET /calendar/feed/{token}.ics` (`text/calendar`, no Bearer token, 30/min per feed) with the instructor's reserved/booked/completed lessons, instructor/Head Office holds (tentative) and practical tests from 30 days ago to 12 months ahead, titled `Lesson - {pupil}` / `Driving test - {pupil}`, `Europe/London` times, location = pupil's default pickup point. Learner unpaid checkout holds and cancelled lessons are excluded. Additive only. **App action:** add a Calendar sync screen (see the Instructor Calendar Feed section). | Instructor Calendar Feed (NEW) |
+| 2026-11-18 | **Head Office bookings are reschedule-only for instructors.** A booking Head Office made (bookings team / staff onboarding: order `source = bookings_team` or a recorded `booked_by_user_id`) can no longer be cancelled by its instructor. `DELETE /instructor/calendar/items/{calendarItem}` (booking slot) and `POST /instructor/lessons/{lesson}/cancel-banked` return **403** `{ "message": "This lesson can only be rearranged, to cancel please contact support." }` for them; nothing is cancelled. Owners can still cancel from the CRM. Moving (`PUT /calendar/items/{calendarItem}`), banking and rebooking are unchanged. **New additive fields** `booked_by_head_office` (bool) and `can_cancel` (bool, for the signed-in user) on every calendar item (`GET /instructor/calendar/items`), `GET /instructor/lessons`, `GET /instructor/lessons/{date}`, `GET /instructor/banked-lessons`, `GET /students/{student}/lessons` and `GET /students/{student}/lessons/{lesson}`. **App action:** when `can_cancel` is `false`, hide Cancel and show **Reschedule**; tapping it shows *"This lesson can only be rearranged, to cancel please contact support."* then opens the existing move flow. Also handle the 403 by showing its `message`. | Calendar Items (destroy, index), Instructor Lessons, Banked Lessons (index, cancel-banked), Student Lessons (index, show) |
+| 2026-11-19 | **Learner "lesson tomorrow" push.** New scheduled command `reminders:lesson-day-before` (every 5 min, only acts 18:00–21:00 Europe/London) queues one push per lesson to the learner's user (`order.student.user`) for tomorrow's lessons. Sent only for `pending` lessons with a date and start time that are not banked or provisional, on orders that are not cancelled/expired, and only when the learner has an Expo token (turning pushes off with `DELETE /push-token` stops it). Sent once per lesson date (recorded in `lesson_reminders`, type `lesson_day_before`); a lesson moved to another day is reminded again for the new day. Delivered by `push:send-queued` like other queued pushes. New payload `{ type: "lesson_reminder", lesson_id, student_id, date, start_time, end_time, is_practical_test, instructor_name, pickup }`. No endpoints added, no request/response changes, no migration. **App action (pupil):** on tap of `type: "lesson_reminder"`, open the lesson detail with `GET /students/{student_id}/lessons/{lesson_id}` (the pupil's own `profile.id` is `student_id`); `date`/`start_time` etc. can render a placeholder while it loads. If the lesson returns `404` or `status: "cancelled"`, show the lesson list instead. | Push Notifications |
+| 2026-11-19 | **Longer payment window for short-notice instructor bookings + deadline on diary items.** An instructor booking (app or CRM, incl. paid driving tests) made less than 48 hours before the first lesson used to be held for only 15 minutes before it was released. It is now held until **2 hours before the lesson starts** (config `booking_payments.instructor_short_notice_hold_hours_before_lesson`). Bookings made 48+ hours out are unchanged (held until 48 hours before); bookings made under 2 hours out keep the 15-minute minimum. Learners' own checkout (10 minutes) and Head Office bookings (UK midnight) are unchanged. The payment-link email already shows the new "pay by" time. Existing unpaid bookings keep their old deadline. **New additive field** `payment_hold_expires_at` (ISO 8601 \| null) on every calendar item, set when `awaiting_payment` is `true`. **App action (instructor):** on unpaid diary lessons (`awaiting_payment: true`), show *"Awaiting payment: cancels at HH:mm"* from `payment_hold_expires_at` in UK time (add the day when it isn't today). | Instructor Calendar items (`GET/PUT /api/v1/instructor/calendar/items`, resource field), Orders (`payment_hold_expires_at` value), Calendar store (paid driving tests) |
+| 2026-11-19 | **Lesson sign-off opens at the start time (app in line with the CRM).** `POST /students/{student}/lessons/{lesson}/sign-off` now refuses a lesson that hasn't started yet with `422` *"This lesson can't be signed off until it has started (…)"* — before, the endpoint had no time check (the app blocked sign-off until start + 2 hours on the phone only). Sign-off is allowed from the lesson's start time (UK) onwards, including later days, exactly as the CRM. **New additive field** `has_started` (boolean) on each lesson in `GET /students/{student}/lessons` (already on the show endpoint). Payout, invoicing and alternative-payment behaviour unchanged. **App action (instructor):** gate Sign Off on `has_started` instead of "lesson has ended", and offer it on `current` lessons on the day, not only `needs_sign_off`. | Student Lessons (index, sign-off) |
+| 2026-11-20 | **Lesson deletion requests (instructor).** New `POST /api/v1/instructor/lessons/{lesson}/deletion-request` (required `reason`, `201` with the request) and `DELETE` on the same path (withdraw, `200`; `404` when nothing is pending). Only past, unpaid, not signed-off lessons with no payout, open invoice, upfront/imported payment or finance row qualify; the rules are checked again when Head Office approves. Owners and the bookings team approve (lesson **permanently deleted**) or reject (kept) in the CRM. **New additive fields** on instructor lesson payloads (`GET /instructor/lessons`, `/instructor/lessons/{date}`, `/students/{student}/lessons`, `/students/{student}/lessons/{lesson}`, `/instructor/calendar/items`): `deletion_pending`, `deletion_request`, `can_request_deletion`, `deletion_blocked_reason`. **New push types** `lesson_deletion_approved` / `lesson_deletion_rejected` to the instructor. No pupil emails. A lesson with a pending request is not invoiced (hourly job and next-invoice-on-sign-off skip it). **App action (instructor):** "Request deletion" button when `can_request_deletion`; reason sheet with placeholder *"Why should this lesson be deleted?"*; "Deletion pending" tag + "Cancel request" while `deletion_pending`; refresh on the two push types. | Instructor Lessons (deletion-request — NEW POST/DELETE), Instructor Lessons (range, day), Student Lessons (index, show), Instructor Calendar items, Push Notifications |
+| 2026-11-20 | **Mock tests use the Car bank only.** The question bank is now the 758 questions in the DVSA "Car (Cat B) QB Feb 2026" spreadsheet. 462 were missing, and the 223 shared car/motorcycle questions were labelled `Motorcycle`. `start` (including tests with no category, stored as `Mixed`), `questions` and `categories` only use `Car` questions. Before, a mixed test drew motorcycle-only, lorry/bus and ADI questions too. `category` on `POST /mock-tests/start` and `GET /mock-tests/questions` now only accepts `Car`, so `ADI`/`Motorcycle`/`LGV-PCV` return `422`. `GET /mock-tests/categories` returns one category (`Car`). `category_performance` in the summary only counts answers to Car questions. History, review and single-question endpoints are unchanged, so old tests still open with their original questions. Response shapes are unchanged. **App action:** none if the category list is read from `/mock-tests/categories`. Remove any hard-coded Motorcycle/LGV-PCV/ADI options. | Mock Tests (start, questions, categories, summary) |
+| 2026-11-25 | **Lessons must be 2 hours.** `POST /api/v1/students/{student}/orders` now returns 422 when the `calendar_item_id` slot (error on `calendar_item_id`) or the typed `start_time`/`end_time` (error on `end_time`) is shorter than 120 minutes. `POST /api/v1/instructor/calendar/items/{calendarItem}/offers` returns 422 (`calendar_item`) for a slot shorter than 2 hours. `GET /api/v1/student/calendar/items` no longer lists open slots shorter than 2 hours. Practical test items are exempt. Also server-side only: a slot freed by a cancelled or banked **imported** lesson that is shorter than 2 hours is now removed from the diary instead of reopened (cancel / bank endpoints unchanged). **App action:** show the 422 message as-is; instructor add-slot is already fixed at 120 minutes. | Orders (store), Slot offers (store), Student calendar (index) |
+| 2026-11-25 | **Former instructor can sign off a lesson they taught before a transfer.** `GET /api/v1/students/{student}/lessons/{lesson}` and `POST /api/v1/students/{student}/lessons/{lesson}/sign-off` now also allow the instructor the lesson belongs to (`lessons.instructor_id`), not only the pupil's current instructor. Previously a pupil transferred before an un-signed-off lesson left it stuck (403). `GET .../lessons` (index) unchanged. No request/response shape change. **App action:** none required; tapping the lesson in the former instructor's diary now opens it and Sign off works. | Student lessons (show, sign-off) |
+| 2026-11-25 | **Learner Terms acceptance.** New `GET /api/v1/student/terms` (current DRIVE+ Learner Terms as Markdown, privacy policy URL, the learner's acceptance) and `POST /api/v1/student/terms/accept` (`version`, `platform` ios\|android, `app_version`; `409` if a newer version was published meanwhile). **New additive field** `learner_terms` on the user object (`/auth/login`, `/auth/user`, `/auth/register/student`; `null` for instructors) with `requires_acceptance`, `is_update`, `current_version`, `current_published_at`, `accepted_version`, `accepted_at`. Terms are versioned in CRM Settings → Learner Terms; nobody is gated until the first version is published. Not enforced server-side on other endpoints yet. **App action (pupil):** full-screen terms gate after sign-in and on every app open while `learner_terms.requires_acceptance` is true; read-only Profile → Terms and Conditions page. See the user journey in `.claude/tasks/app-developer-learner-terms.md`. | Auth (login, user, register/student), Student Learner Terms (NEW show, accept) |
+| 2026-11-26 | **CRM only — owners can change or remove travel time.** New web route `PUT /instructors/{instructor}/calendar/items/{calendarItem}/travel-time` (session auth, owner role; instructors get `403`). Body `travel_time_minutes` (0, 15, 30, 45 or 60; `0` removes the travel block). `{calendarItem}` may be the slot / lesson or its travel block, and works for booked lessons. `422` on `travel_time_minutes` if the new block would overlap another diary item or run past midnight; `404` if the item isn't this instructor's. Response `{ "message": "Travel time updated." }`. Lessons, payments and the pupil are not touched. **App action:** none (no `/api/v1` change). | CRM diary (NEW travel-time) |
 ---
 
 > **IMPORTANT FOR DEVELOPERS:** This file is the single source of truth for the mobile API. Every new API feature MUST be documented here before it is considered complete. If the endpoint isn't in this file, it doesn't exist for the mobile app.
