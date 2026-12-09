@@ -39,7 +39,8 @@ class LessonPaymentReceivedNotification extends Notification implements ShouldQu
         $lessonDate = $lesson->date->format('l, F j, Y');
         $lessonTime = $lesson->start_time->format('g:i A');
         $amount = $this->lessonPayment->formatted_amount;
-        $instructorName = $order->instructor?->user?->name ?? 'your instructor';
+        // The lesson's instructor, so a learner who has been transferred sees the new one.
+        $instructorName = ($lesson->instructor ?? $order->instructor)?->user?->name ?? 'your instructor';
 
         return $this->templatedMail(
             EmailTemplateKey::LearnerLessonPaymentReceived,
