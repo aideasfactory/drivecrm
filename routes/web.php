@@ -10,6 +10,8 @@ use App\Http\Controllers\DiscountCodeController;
 use App\Http\Controllers\EmailTemplateController;
 use App\Http\Controllers\EnquiryController;
 use App\Http\Controllers\GetAppController;
+use App\Http\Controllers\GiftVoucherController;
+use App\Http\Controllers\GiftVoucherPurchaseController;
 use App\Http\Controllers\HazardPerceptionVideoController;
 use App\Http\Controllers\Hmrc\Archive\ArchiveController;
 use App\Http\Controllers\Hmrc\HmrcConnectionController;
@@ -309,6 +311,33 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
     Route::patch('/discount-codes/{discountCode}/active', [DiscountCodeController::class, 'setActive'])
         ->name('discount-codes.set-active');
 
+    // Gift Vouchers (same access as Discount Codes; manual credit is owner-only)
+    Route::get('/gift-vouchers', [GiftVoucherController::class, 'index'])
+        ->name('gift-vouchers.index');
+    // A learner's credit, read-only, for all owners incl. restricted owners
+    // (bookings team). Under pupils/ so RestrictOwnerAccess lets restricted
+    // owners in and RestrictInstructor keeps instructors out.
+    Route::get('/pupils/{student}/gift-credit', [GiftVoucherController::class, 'learnerCredit'])
+        ->middleware(EnsureOwner::class)
+        ->whereNumber('student')
+        ->name('pupils.gift-credit');
+    Route::post('/gift-vouchers/learners/{student}/credit', [GiftVoucherController::class, 'addCredit'])
+        ->middleware(EnsureOwner::class)
+        ->whereNumber('student')
+        ->name('gift-vouchers.learner-credit.store');
+    Route::get('/gift-vouchers/{giftVoucher}', [GiftVoucherController::class, 'show'])
+        ->whereNumber('giftVoucher')
+        ->name('gift-vouchers.admin.show');
+    Route::post('/gift-vouchers/{giftVoucher}/resend', [GiftVoucherController::class, 'resend'])
+        ->whereNumber('giftVoucher')
+        ->name('gift-vouchers.resend');
+    Route::post('/gift-vouchers/{giftVoucher}/cancel', [GiftVoucherController::class, 'cancel'])
+        ->whereNumber('giftVoucher')
+        ->name('gift-vouchers.cancel');
+    Route::post('/gift-vouchers/{giftVoucher}/refund', [GiftVoucherController::class, 'refund'])
+        ->whereNumber('giftVoucher')
+        ->name('gift-vouchers.refund');
+
     Route::get('/pupils', [PupilController::class, 'index'])
         ->name('pupils.index');
     Route::get('/pupils/export', [PupilController::class, 'exportCsv'])
@@ -462,6 +491,10 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
         ->name('reports.discount-codes');
     Route::get('/reports/discount-codes/export', [ReportController::class, 'exportDiscountCodes'])
         ->name('reports.discount-codes.export');
+    Route::get('/reports/gift-vouchers', [ReportController::class, 'giftVouchers'])
+        ->name('reports.gift-vouchers');
+    Route::get('/reports/gift-vouchers/export', [ReportController::class, 'exportGiftVouchers'])
+        ->name('reports.gift-vouchers.export');
     // Push Notifications (Owner Only)
     Route::middleware([EnsureOwner::class])->group(function () {
         Route::get('/push-notifications', [PushNotificationController::class, 'index'])
@@ -709,6 +742,15 @@ Route::get('/hmrc/archive/{archive}/download', [ArchiveController::class, 'downl
 Route::get('/get-app', [GetAppController::class, 'index'])
     ->name('get-app');
 
+// Public gift voucher page (no account needed; shareable link)
+Route::get('/gift-vouchers/buy', [GiftVoucherPurchaseController::class, 'show'])
+    ->name('gift-vouchers.show');
+Route::post('/gift-vouchers/buy', [GiftVoucherPurchaseController::class, 'store'])
+    ->middleware('throttle:10,1')
+    ->name('gift-vouchers.store');
+Route::get('/gift-vouchers/thank-you', [GiftVoucherPurchaseController::class, 'success'])
+    ->name('gift-vouchers.success');
+
 // Onboarding Routes (Public - no auth required)
 // Entry point — creates new enquiry
 Route::get('/onboarding', [OnboardingController::class, 'start'])
@@ -759,6 +801,11 @@ Route::prefix('/onboarding/{uuid}')
             ->name('onboarding.step6.discount.apply');
         Route::delete('/step/6/discount', [StepSixController::class, 'removeDiscount'])
             ->name('onboarding.step6.discount.remove');
+        Route::post('/step/6/voucher', [StepSixController::class, 'applyGiftVoucher'])
+            ->middleware('throttle:10,1')
+            ->name('onboarding.step6.voucher.apply');
+        Route::delete('/step/6/voucher', [StepSixController::class, 'removeGiftVoucher'])
+            ->name('onboarding.step6.voucher.remove');
 
         // Checkout callbacks
         Route::get('/checkout/success', [StepSixController::class, 'success'])

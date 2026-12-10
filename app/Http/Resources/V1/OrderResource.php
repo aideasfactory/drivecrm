@@ -26,6 +26,8 @@ class OrderResource extends JsonResource
             'booking_fee_pence' => $this->booking_fee_pence,
             'digital_fee_pence' => $this->digital_fee_pence,
             'total_price_pence' => $this->total_price_pence,
+            'credit_applied_pence' => (int) ($this->credit_applied_pence ?? 0),
+            'amount_to_pay_by_card_pence' => $this->resource->amountDueByCardPence(),
             'payment_mode' => $this->payment_mode->value,
             'status' => $this->status->value,
             'payment_hold_expires_at' => $this->payment_hold_expires_at?->toIso8601String(),

@@ -30,6 +30,8 @@ class CreateOrderRequest extends FormRequest
             'first_lesson_date' => ['required_without:calendar_item_id', 'nullable', 'date', 'date_format:Y-m-d', 'after_or_equal:today'],
             'start_time' => ['required_without:calendar_item_id', 'nullable', 'string', 'date_format:H:i'],
             'end_time' => ['required_without:calendar_item_id', 'nullable', 'string', 'date_format:H:i', 'after:start_time'],
+            'use_credit' => ['sometimes', 'boolean'],
+            'expected_credit_pence' => ['sometimes', 'nullable', 'integer', 'min:0'],
         ];
     }
 

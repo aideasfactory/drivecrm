@@ -3962,6 +3962,8 @@ An empty `data` array means there are no bookable short-notice offers.
 
 **Auth required:** Yes (Bearer token — student only)
 
+> **Gift credit:** optional `use_credit` / `expected_credit_pence`, response adds `payment_required`. See [Using credit when booking](#using-credit-when-booking).
+
 Books the short-notice lesson for the authenticated student. Availability is decided on the **booking**, not on payment.
 
 Reuses `SlotOfferService::acceptOffer` → `AcceptSlotOfferAction` → `OrderService::bookLessonsFromCalendarItem` (the same booking path as admin Add Booking). Concurrent accepts are serialised with `lockForUpdate` on the diary slot and the offer row. The first successful booking wins; the second student receives **422**.
@@ -6088,6 +6090,8 @@ Sets a pickup point as the default (primary) for a student. Automatically unsets
 
 **Auth required:** Yes (Bearer token — student or instructor)
 
+> **Gift credit:** a student caller paying in full can send `use_credit` / `expected_credit_pence`; student responses add `payment_required`, and the order adds `credit_applied_pence` / `amount_to_pay_by_card_pence`. Instructor callers can't use credit. See [Using credit when booking](#using-credit-when-booking).
+
 Book lessons — creates an order, calendar items, and lessons.
 
 The **same** `OrderService::bookLessons` / `bookLessonsFromCalendarItem` path is used by the admin diary **Add Booking** sheet and by this endpoint. Do not implement a separate mobile booking flow.
@@ -7373,6 +7377,191 @@ Removes the user's stored Expo push token so no more push notifications are sent
 
 ---
 
+### Student Gift Credit (Gift vouchers V1)
+
+Gift voucher credit for the signed-in learner. The learner is always taken from the token (`user.student`); no student id is sent. All money is integer pence (GBP). Instructors never see it.
+
+**Expiry (since 2026-12-10):** a voucher is valid for 12 months from the day it was bought. Claiming it does not restart the clock: the credit keeps the voucher's end date. Credit added by DRIVE expires 12 months after it was added. Credit returned after a cancelled lesson keeps its original end date, unless that date has passed or is less than 30 days away, in which case it is valid for 30 days from the cancellation. Expired credit is taken off the balance automatically (an `expired` history entry). The balance and checkout preview never include expired credit, and the soonest-expiring credit is always spent first. All dates are ISO 8601 (UTC); show them in UK time.
+
+**Error shape** for every credit error (redeem and booking with credit):
+
+```json
+{ "message": "Human readable reason", "reason": "not_found" }
+```
+
+| `reason` | HTTP | When |
+|----------|------|------|
+| `not_found` | 404 | No voucher with that code |
+| `already_claimed` | 409 | Code already claimed (by anyone, including this learner) |
+| `cancelled` | 410 | Voucher was cancelled or fully refunded |
+| `expired` | 410 | Voucher not claimed within 12 months of purchase. The message includes the date it expired |
+| `too_many_attempts` | 429 | 5 failed redeems per learner (or per device/IP) in 15 min. Body adds `retry_after_seconds`; `Retry-After` header set |
+| `credit_balance_changed` | 409 | Booking sent `expected_credit_pence` but the credit that would apply now differs (e.g. spent on another device). Body adds `expected_credit_pence`, `credit_to_apply_pence`. Refresh the preview and ask again |
+| `credit_not_allowed_weekly` | 422 | `use_credit: true` with `payment_mode: weekly` |
+| `credit_not_allowed` | 422 | `use_credit: true` on a booking that isn't the learner's own app checkout (instructor / bookings-team links) |
+
+---
+
+#### `GET /api/v1/student/credit`
+
+**Auth required:** Yes (Bearer token — student only)
+
+Current balance, when it expires, and the last 100 learner-facing history entries (newest first). Internal set-aside / returned-from-checkout entries are not listed.
+
+**Success Response:** `200 OK`
+```json
+{
+  "data": {
+    "balance_pence": 30000,
+    "reserved_pence": 0,
+    "currency": "GBP",
+    "next_expiry": {
+      "amount_pence": 25000,
+      "expires_at": "2027-12-07T13:50:02+00:00"
+    },
+    "expiring": [
+      {
+        "amount_pence": 25000,
+        "expires_at": "2027-12-07T13:50:02+00:00",
+        "source": "voucher",
+        "source_label": "Gift voucher",
+        "voucher_code": "K7MXQ2PA"
+      },
+      {
+        "amount_pence": 5000,
+        "expires_at": "2027-12-09T10:12:44+00:00",
+        "source": "manual",
+        "source_label": "Added by DRIVE",
+        "voucher_code": null
+      }
+    ],
+    "history": [
+      {
+        "id": 12,
+        "type": "spent",
+        "label": "Spent on lessons",
+        "direction": 0,
+        "amount_pence": 5000,
+        "balance_after_pence": 25000,
+        "reason": null,
+        "voucher_code": null,
+        "order_id": 881,
+        "package_name": "2 Hour Lesson",
+        "created_at": "2026-12-07T14:02:11+00:00"
+      },
+      {
+        "id": 9,
+        "type": "claimed",
+        "label": "Voucher claimed",
+        "direction": 1,
+        "amount_pence": 30000,
+        "balance_after_pence": 30000,
+        "reason": null,
+        "voucher_code": "K7MXQ2PA",
+        "order_id": null,
+        "package_name": null,
+        "created_at": "2026-12-07T13:55:40+00:00"
+      }
+    ]
+  }
+}
+```
+
+`next_expiry`: the soonest end date on the balance and the total that expires that day, or `null` when the balance is £0. `expiring`: the balance split by end date, soonest first. Each row's `amount_pence` adds up to `balance_pence`. `source` is `voucher`, `manual` (added by DRIVE) or `restored` (returned after a cancellation with 30 days' grace). `voucher_code` is set only for `voucher`. Credit set aside for a checkout in progress (`reserved_pence`) is not listed.
+
+`type` values shown to learners: `claimed` (voucher), `manual_added` (added by DRIVE), `spent`, `restored` (returned after a cancellation with enough notice), `voucher_cancelled` / `voucher_refunded` (removed by staff), `expired` (credit passed its end date and was taken off the balance; `reason` is e.g. `"Voucher K7MXQ2PA expired"` or `"Credit expired"`). `direction`: `1` added, `-1` removed, `0` spent (the credit was already set aside, so `balance_after_pence` doesn't move on the `spent` row). Show `label` and `amount_pence`.
+
+**Errors:** `404` student profile not found.
+
+---
+
+#### `POST /api/v1/student/credit/redeem`
+
+**Auth required:** Yes (Bearer token — student only)
+
+Claims a voucher code onto the learner's credit. Codes are 8 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`; input is upper-cased and spaces/dashes are ignored. Several vouchers stack into one balance.
+
+**Request Body:**
+```json
+{ "code": "K7MX-Q2PA" }
+```
+
+**Success Response:** `200 OK`
+```json
+{
+  "message": "Gift voucher added to your credit.",
+  "claimed_pence": 30000,
+  "expires_at": "2027-12-07T13:50:02+00:00",
+  "credit": { "balance_pence": 30000, "reserved_pence": 0, "currency": "GBP", "next_expiry": { ... }, "expiring": [ ... ], "history": [ ... ] }
+}
+```
+
+`expires_at`: when the claimed credit expires (12 months from the voucher's purchase, not from today). Show it in the success message, e.g. "£300 added. Use it by 7 December 2027."
+
+**Errors:** `422` missing `code`; `404 not_found`; `409 already_claimed`; `410 cancelled`; `410 expired`; `429 too_many_attempts` (see table). No balance changes on any error.
+
+---
+
+#### `POST /api/v1/student/credit/checkout-preview`
+
+**Auth required:** Yes (Bearer token — student only)
+
+Pay-in-full figures for one of the learner's packages or an open short-notice offer, using the same pricing the order is created with. Call it when the checkout opens, after the learner toggles credit, and after a redeem at checkout (GV-28).
+
+**Request Body:** exactly one of `package_id` / `slot_offer_id`.
+
+| Field | Type | Required | Notes |
+|-------|------|----------|-------|
+| `package_id` | integer | one of | Active package visible to pupils |
+| `slot_offer_id` | integer | one of | Open offer from the learner's instructor |
+| `use_credit` | boolean | no | Default `true`. `false` = full price, balance untouched |
+
+**Success Response:** `200 OK`
+```json
+{
+  "data": {
+    "payment_mode": "upfront",
+    "total_pence": 34600,
+    "discount_pence": 0,
+    "booking_fee_pence": 1000,
+    "digital_fee_pence": 600,
+    "balance_pence": 30000,
+    "use_credit": true,
+    "credit_to_apply_pence": 30000,
+    "amount_to_pay_pence": 4600,
+    "credit_left_after_pence": 0,
+    "payment_required": true
+  }
+}
+```
+
+`total_pence` includes booking and digital fees (credit can pay all of it). The app has no discount codes today, so `discount_pence` is `0`; it is there so a discount (applied before credit) fits without a shape change. `use_credit` is `false` when the balance is `0` — show no credit offer, but still allow typing a code. Send `credit_to_apply_pence` as `expected_credit_pence` when booking. Weekly has no preview: credit is pay-in-full only. Credit never leaves less than Stripe's 30p card minimum to pay: if it would, less credit is applied so the card pays exactly 30p (e.g. £50.10 total, £50 balance → £49.80 credit, £0.30 by card).
+
+**Errors:** `422` validation, package not available, or offer no longer available.
+
+---
+
+#### Using credit when booking
+
+`POST /api/v1/students/{student}/orders` (student caller, `payment_mode: upfront`) and `POST /api/v1/student/slot-offers/{slotOffer}/accept` accept two optional fields:
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `use_credit` | boolean | Default `false` (existing behaviour). `true` puts the learner's credit towards this booking |
+| `expected_credit_pence` | integer \| null | The `credit_to_apply_pence` the learner was shown. If it no longer matches, `409 credit_balance_changed` and nothing is booked |
+
+The credit is set aside in the same database transaction as the booking (learner credit row locked), so two devices can't spend the same credit.
+
+- **Credit covers everything:** booking confirmed straight away (same emails, diary, instructor notification as a card payment). Response has `payment_required: false`, `checkout_url: null`, `order.status: "active"`.
+- **Card top-up needed:** response as today with `checkout_url` (Stripe charges only `order.amount_to_pay_by_card_pence`) and `payment_required: true`. The usual 10-minute hold applies; if the payment fails, is abandoned or the hold expires, the set-aside credit goes back to the balance automatically.
+- `payment_mode: weekly` + `use_credit: true` → `422 credit_not_allowed_weekly`. Show "Credit can be used when paying in full" on the weekly option.
+
+New additive fields on the order object (every order response): `credit_applied_pence` (int, `0` when none) and `amount_to_pay_by_card_pence` (int). `total_price_pence` is unchanged (the booking's price).
+
+Cancelling a credit-paid lesson with enough notice returns that lesson's credit share to the balance automatically (history `type: "restored"`). The card-paid part follows the normal refund process.
+
+---
+
 ## Profile Object by Role
 
 The `profile` key in user responses contains role-specific data. The shape depends on the user's `role`:
@@ -7468,6 +7657,9 @@ The `role` field is always returned in user responses. Use it to determine which
 | GET | `/api/v1/student/calendar/items` | Yes | Student | List attached instructor's available slots |
 | GET | `/api/v1/student/slot-offers` | Yes | Student | List active Short Notice Lesson Available offers |
 | POST | `/api/v1/student/slot-offers/{slotOffer}/accept` | Yes | Student | Accept/book a short-notice offer (first booking wins) |
+| GET | `/api/v1/student/credit` | Yes | Student | Gift credit balance, expiry + history |
+| POST | `/api/v1/student/credit/redeem` | Yes | Student | Claim a gift voucher code |
+| POST | `/api/v1/student/credit/checkout-preview` | Yes | Student | Pay-in-full figures with/without credit |
 | GET | `/api/v1/student/instructor` | Yes | Student | View attached instructor's public profile |
 | GET | `/api/v1/student/dashboard` | Yes | Student | Student dashboard data (practice hours, suggested resources) |
 | GET | `/api/v1/student/terms` | Yes | Student | Current Learner Terms text + the learner's acceptance |
@@ -8762,6 +8954,8 @@ Bulk-upserts scores for a student. One request per save click (payload holds eve
 | 2026-11-25 | **Former instructor can sign off a lesson they taught before a transfer.** `GET /api/v1/students/{student}/lessons/{lesson}` and `POST /api/v1/students/{student}/lessons/{lesson}/sign-off` now also allow the instructor the lesson belongs to (`lessons.instructor_id`), not only the pupil's current instructor. Previously a pupil transferred before an un-signed-off lesson left it stuck (403). `GET .../lessons` (index) unchanged. No request/response shape change. **App action:** none required; tapping the lesson in the former instructor's diary now opens it and Sign off works. | Student lessons (show, sign-off) |
 | 2026-11-25 | **Learner Terms acceptance.** New `GET /api/v1/student/terms` (current DRIVE+ Learner Terms as Markdown, privacy policy URL, the learner's acceptance) and `POST /api/v1/student/terms/accept` (`version`, `platform` ios\|android, `app_version`; `409` if a newer version was published meanwhile). **New additive field** `learner_terms` on the user object (`/auth/login`, `/auth/user`, `/auth/register/student`; `null` for instructors) with `requires_acceptance`, `is_update`, `current_version`, `current_published_at`, `accepted_version`, `accepted_at`. Terms are versioned in CRM Settings → Learner Terms; nobody is gated until the first version is published. Not enforced server-side on other endpoints yet. **App action (pupil):** full-screen terms gate after sign-in and on every app open while `learner_terms.requires_acceptance` is true; read-only Profile → Terms and Conditions page. See the user journey in `.claude/tasks/app-developer-learner-terms.md`. | Auth (login, user, register/student), Student Learner Terms (NEW show, accept) |
 | 2026-11-26 | **CRM only — owners can change or remove travel time.** New web route `PUT /instructors/{instructor}/calendar/items/{calendarItem}/travel-time` (session auth, owner role; instructors get `403`). Body `travel_time_minutes` (0, 15, 30, 45 or 60; `0` removes the travel block). `{calendarItem}` may be the slot / lesson or its travel block, and works for booked lessons. `422` on `travel_time_minutes` if the new block would overlap another diary item or run past midnight; `404` if the item isn't this instructor's. Response `{ "message": "Travel time updated." }`. Lessons, payments and the pupil are not touched. **App action:** none (no `/api/v1` change). | CRM diary (NEW travel-time) |
+| 2026-12-07 | **Gift vouchers V1 (backend).** New `GET /api/v1/student/credit`, `POST /api/v1/student/credit/redeem` and `POST /api/v1/student/credit/checkout-preview`. `POST /students/{student}/orders` (student, upfront) and `POST /student/slot-offers/{slotOffer}/accept` accept optional `use_credit` + `expected_credit_pence`; student responses add `payment_required`. Order object adds `credit_applied_pence` and `amount_to_pay_by_card_pence`. Errors use `{ message, reason }` (`not_found`, `already_claimed`, `cancelled`, `too_many_attempts` + `retry_after_seconds`, `credit_balance_changed`, `credit_not_allowed_weekly`, `credit_not_allowed`). Additive only: without `use_credit` nothing changes. **App action:** credit screen + redeem; offer credit (on by default) at every pay-in-full checkout using the preview; skip the card step when `payment_required` is `false`; refresh on `409 credit_balance_changed`. | Student Gift Credit (NEW), Orders (store), Slot Offers (accept), Order object |
+| 2026-12-10 | **Gift voucher and credit expiry (12 months).** `GET /api/v1/student/credit` adds `next_expiry` (`{ amount_pence, expires_at }` or `null`) and `expiring` (balance split by end date, soonest first). `POST /api/v1/student/credit/redeem` adds `expires_at` to the success response and a new error `410 expired`. New history `type`: `expired`. Credit is no longer "never expires": vouchers are valid 12 months from purchase (claimed credit keeps that date), DRIVE-added credit 12 months from when it was added, credit returned after a cancellation gets at least 30 days. Additive: no fields removed or renamed. **App action:** show the next expiry on the credit screen, the per-credit end dates, the `expires_at` after redeeming, handle `410 expired`, and remove any "never expires" text. | Student Gift Credit |
 ---
 
 > **IMPORTANT FOR DEVELOPERS:** This file is the single source of truth for the mobile API. Every new API feature MUST be documented here before it is considered complete. If the endpoint isn't in this file, it doesn't exist for the mobile app.

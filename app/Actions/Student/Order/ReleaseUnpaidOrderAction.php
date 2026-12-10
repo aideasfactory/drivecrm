@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions\Student\Order;
 
 use App\Actions\CalendarItem\ReleaseDraftCalendarItemsAction;
+use App\Actions\LearnerCredit\ReleaseReservedCreditAction;
 use App\Actions\Shared\LogActivityAction;
 use App\Actions\Student\Lesson\RecalculateStudentLessonNumbersAction;
 use App\Enums\OrderStatus;
@@ -20,6 +21,7 @@ class ReleaseUnpaidOrderAction
         protected ReleaseDraftCalendarItemsAction $releaseDraftCalendarItems,
         protected RecalculateStudentLessonNumbersAction $recalculateStudentLessonNumbers,
         protected LogActivityAction $logActivity,
+        protected ReleaseReservedCreditAction $releaseReservedCredit,
     ) {}
 
     /**
@@ -28,11 +30,12 @@ class ReleaseUnpaidOrderAction
      *
      * The caller must make sure nothing can still be paid (the Stripe session is
      * closed) before calling this. Returns false when the order is no longer
-     * pending, e.g. the payment landed first.
+     * pending, e.g. the payment landed first. Any gift credit set aside for
+     * the order goes back to the learner's balance in the same transaction.
      */
     public function __invoke(Order $order, string $reason): bool
     {
-        $calendarItemIds = DB::transaction(function () use ($order) {
+        $calendarItemIds = DB::transaction(function () use ($order, $reason) {
             $lockedOrder = Order::query()->whereKey($order->id)->lockForUpdate()->first();
 
             if (! $lockedOrder || ! $lockedOrder->isPending()) {
@@ -46,6 +49,8 @@ class ReleaseUnpaidOrderAction
             $lockedOrder->lessons()->delete();
 
             ($this->releaseDraftCalendarItems)($calendarItemIds);
+
+            ($this->releaseReservedCredit)($lockedOrder, "Booking released: {$reason}");
 
             $lockedOrder->update(['status' => OrderStatus::EXPIRED]);
 

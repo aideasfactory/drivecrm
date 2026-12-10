@@ -41,6 +41,10 @@ class StudentOrderController extends Controller
      *     held for a short window and released if unpaid.
      *   - Instructor: a payment link is emailed to the student and the lessons
      *     are held until the first payment falls due.
+     *
+     * A learner paying in full can send `use_credit` (and the
+     * `expected_credit_pence` they were shown) to put their gift credit
+     * towards it; see OrderService::bookLessons().
      */
     public function store(CreateOrderRequest $request, Student $student): JsonResponse
     {
@@ -65,6 +69,8 @@ class StudentOrderController extends Controller
         $paymentMode = PaymentMode::from($validated['payment_mode']);
         $isStudentInitiated = $request->user()->role === UserRole::STUDENT;
         $source = $isStudentInitiated ? OrderSource::LEARNER_APP : OrderSource::INSTRUCTOR_APP;
+        $useCredit = $request->boolean('use_credit');
+        $expectedCreditPence = $request->filled('expected_credit_pence') ? $request->integer('expected_credit_pence') : null;
 
         if (! empty($validated['calendar_item_id'])) {
             $calendarItem = CalendarItem::with('calendar')->findOrFail($validated['calendar_item_id']);
@@ -74,7 +80,9 @@ class StudentOrderController extends Controller
                 $paymentMode,
                 $calendarItem,
                 returnCheckoutUrl: $isStudentInitiated,
-                source: $source
+                source: $source,
+                useCredit: $useCredit,
+                expectedCreditPence: $expectedCreditPence
             );
         } else {
             $result = $this->orderService->bookLessons(
@@ -85,13 +93,19 @@ class StudentOrderController extends Controller
                 $validated['start_time'],
                 $validated['end_time'],
                 returnCheckoutUrl: $isStudentInitiated,
-                source: $source
+                source: $source,
+                useCredit: $useCredit,
+                expectedCreditPence: $expectedCreditPence
             );
         }
 
-        $message = $isStudentInitiated
-            ? 'Order created. Open the checkout URL to complete payment.'
-            : 'Order created. A payment link has been emailed to the student.';
+        $paidByCredit = (bool) ($result['paid_by_credit'] ?? false);
+
+        $message = match (true) {
+            $paidByCredit => 'Booking confirmed and paid with your credit. Nothing left to pay.',
+            $isStudentInitiated => 'Order created. Open the checkout URL to complete payment.',
+            default => 'Order created. A payment link has been emailed to the student.',
+        };
 
         $response = [
             'message' => $message,
@@ -100,6 +114,7 @@ class StudentOrderController extends Controller
 
         if ($isStudentInitiated) {
             $response['checkout_url'] = $result['checkout_url'] ?? null;
+            $response['payment_required'] = ! $paidByCredit;
         }
 
         return response()->json($response, 201);

@@ -60,12 +60,19 @@ class StudentSlotOfferController extends Controller
             $slotOffer,
             $paymentMode,
             returnCheckoutUrl: true,
+            useCredit: $request->boolean('use_credit'),
+            expectedCreditPence: $request->filled('expected_credit_pence') ? $request->integer('expected_credit_pence') : null,
         );
 
+        $paidByCredit = (bool) ($result['paid_by_credit'] ?? false);
+
         return response()->json([
-            'message' => 'Lesson held. Open the checkout URL to complete payment.',
+            'message' => $paidByCredit
+                ? 'Lesson booked and paid with your credit. Nothing left to pay.'
+                : 'Lesson held. Open the checkout URL to complete payment.',
             'data' => new OrderResource($result['order']),
             'checkout_url' => $result['checkout_url'] ?? null,
+            'payment_required' => ! $paidByCredit,
         ], 201);
     }
 }

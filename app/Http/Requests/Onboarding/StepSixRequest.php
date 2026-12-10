@@ -35,6 +35,7 @@ class StepSixRequest extends FormRequest
                 }
 
                 $enquiry = $this->get('enquiry');
+
                 $packageId = $enquiry instanceof Enquiry ? ($enquiry->getStepData(3)['package_id'] ?? null) : null;
                 $package = $packageId ? Package::find($packageId) : null;
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions\Student\Order;
 
 use App\Actions\Calendar\ConfirmCalendarItemsAction;
+use App\Actions\LearnerCredit\SpendReservedCreditAction;
 use App\Actions\Student\AssignStudentOnPaidBookingAction;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
@@ -18,6 +19,7 @@ class ConfirmUpfrontPaymentAction
     public function __construct(
         protected ConfirmCalendarItemsAction $confirmCalendarItems,
         protected AssignStudentOnPaidBookingAction $assignStudentOnPaidBooking,
+        protected SpendReservedCreditAction $spendReservedCredit,
     ) {}
 
     /**
@@ -28,6 +30,9 @@ class ConfirmUpfrontPaymentAction
      * Idempotent — the order row is locked and only a still-pending upfront order
      * is confirmed, so the webhook, the success pages and the app's verify call
      * can all call it. Returns true only for the call that confirmed the order.
+     *
+     * Gift credit set aside for the order is spent in the same transaction, so
+     * an order paid by credit alone (no payment intent) is confirmed the same way.
      */
     public function __invoke(Order $order, ?string $paymentIntentId, ?string $chargeId): bool
     {
@@ -43,6 +48,8 @@ class ConfirmUpfrontPaymentAction
                 'stripe_payment_intent_id' => $paymentIntentId ?? $lockedOrder->stripe_payment_intent_id,
                 'stripe_charge_id' => $chargeId ?? $lockedOrder->stripe_charge_id,
             ]);
+
+            ($this->spendReservedCredit)($lockedOrder);
 
             $this->createLessonPayments($lockedOrder);
 

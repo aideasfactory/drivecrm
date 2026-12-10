@@ -9,6 +9,7 @@ import {
     DatabaseZap,
     Mail,
     FileText,
+    Gift,
     GitMerge,
     GraduationCap,
     Inbox,
@@ -45,6 +46,7 @@ import { index as integrationsIndex } from '@/routes/integrations';
 import { index as instructorsIndex } from '@/routes/instructors';
 import { edit as profileEdit } from '@/routes/profile';
 import { index as discountCodesIndex } from '@/routes/discount-codes';
+import { index as giftVouchersIndex } from '@/routes/gift-vouchers';
 import { index as packagesIndex } from '@/routes/packages';
 import { index as lessonsBookedIndex } from '@/routes/lessons-booked';
 import { index as lessonDeletionRequestsIndex } from '@/routes/lesson-deletion-requests';
@@ -122,6 +124,12 @@ const allNavItems: NavItem[] = [
         title: 'Discount Codes',
         href: discountCodesIndex(),
         icon: Percent,
+        roles: ['owner'],
+    },
+    {
+        title: 'Gift Vouchers',
+        href: giftVouchersIndex(),
+        icon: Gift,
         roles: ['owner'],
     },
     {

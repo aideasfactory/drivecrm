@@ -2,7 +2,7 @@
 import AppLayout from '@/layouts/AppLayout.vue';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Link } from '@inertiajs/vue3';
-import { Archive, CalendarCheck, CalendarClock, CalendarX, History, Percent, ReceiptText, ChevronRight, BarChart3, Users } from 'lucide-vue-next';
+import { Archive, CalendarCheck, CalendarClock, CalendarX, Gift, History, Percent, ReceiptText, ChevronRight, BarChart3, Users } from 'lucide-vue-next';
 import type { Component } from 'vue';
 
 interface ReportLink {
@@ -24,6 +24,7 @@ const iconMap: Record<string, Component> = {
     CalendarCheck,
     CalendarClock,
     CalendarX,
+    Gift,
     History,
     Percent,
     ReceiptText,

@@ -66,6 +66,10 @@ class OrderConfirmationNotification extends Notification implements ShouldQueue
             url('/get-app'),
         );
 
+        foreach ($order->giftCreditReceiptLines() as $line) {
+            $message->line($line);
+        }
+
         $storeButtons = $this->appStoreButtons();
 
         if ($storeButtons !== null) {

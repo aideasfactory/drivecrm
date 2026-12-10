@@ -26,6 +26,7 @@ use App\Http\Controllers\Api\V1\StudentActivityLogController;
 use App\Http\Controllers\Api\V1\StudentCalendarController;
 use App\Http\Controllers\Api\V1\StudentChecklistItemController;
 use App\Http\Controllers\Api\V1\StudentController;
+use App\Http\Controllers\Api\V1\StudentCreditController;
 use App\Http\Controllers\Api\V1\StudentDashboardController;
 use App\Http\Controllers\Api\V1\StudentLessonController;
 use App\Http\Controllers\Api\V1\StudentNoteController;
@@ -143,6 +144,11 @@ Route::prefix('v1')->group(function (): void {
             Route::get('calendar/items', [StudentCalendarController::class, 'index']);
             Route::get('slot-offers', [StudentSlotOfferController::class, 'index']);
             Route::post('slot-offers/{slotOffer}/accept', [StudentSlotOfferController::class, 'accept']);
+
+            // Gift credit (identity from token)
+            Route::get('credit', [StudentCreditController::class, 'show']);
+            Route::post('credit/redeem', [StudentCreditController::class, 'redeem']);
+            Route::post('credit/checkout-preview', [StudentCreditController::class, 'preview']);
             Route::get('instructor', [StudentDashboardController::class, 'instructor']);
             Route::get('dashboard', [StudentDashboardController::class, 'dashboard']);
             Route::get('progress', [StudentProgressController::class, 'show']);

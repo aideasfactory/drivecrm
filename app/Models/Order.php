@@ -7,6 +7,7 @@ use App\Enums\OrderSource;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMode;
 use App\Enums\PaymentStatus;
+use App\Support\LearnerCredit;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -42,6 +43,7 @@ class Order extends Model
         'discount_percentage',
         'discount_code',
         'discount_pence',
+        'credit_applied_pence',
         'includes_test_pass_guarantee',
         'test_pass_guarantee_pence',
         'payment_hold_expires_at',
@@ -66,6 +68,7 @@ class Order extends Model
             'total_price_pence' => 'integer',
             'discount_percentage' => 'integer',
             'discount_pence' => 'integer',
+            'credit_applied_pence' => 'integer',
             'includes_test_pass_guarantee' => 'boolean',
             'test_pass_guarantee_pence' => 'integer',
             'payment_hold_expires_at' => 'datetime',
@@ -121,6 +124,49 @@ class Order extends Model
     public function hasDiscount(): bool
     {
         return (int) $this->discount_pence > 0 || (int) $this->discount_percentage > 0;
+    }
+
+    /**
+     * Gift credit set aside for, or spent on, this order.
+     */
+    public function creditAllocations(): HasMany
+    {
+        return $this->hasMany(LearnerCreditAllocation::class);
+    }
+
+    /**
+     * Whether gift credit pays for some or all of this order.
+     */
+    public function usesCredit(): bool
+    {
+        return (int) $this->credit_applied_pence > 0;
+    }
+
+    /**
+     * What is left to pay by card once gift credit is taken off. The order's
+     * price itself is never changed by credit.
+     */
+    public function amountDueByCardPence(): int
+    {
+        return max(0, (int) $this->total_price_pence - (int) $this->credit_applied_pence);
+    }
+
+    /**
+     * Receipt lines showing how a pay-in-full order was split between gift
+     * credit and card. Empty when no credit was applied.
+     *
+     * @return list<string>
+     */
+    public function giftCreditReceiptLines(): array
+    {
+        if (! $this->usesCredit()) {
+            return [];
+        }
+
+        return [
+            '**Paid with gift credit:** '.LearnerCredit::formatPence((int) $this->credit_applied_pence),
+            '**Paid by card:** '.LearnerCredit::formatPence($this->amountDueByCardPence()),
+        ];
     }
 
     /**

@@ -319,6 +319,15 @@ class StripeService
                 ]]);
             }
 
+            // Gift credit pays part of the total: Stripe only charges what is left,
+            // as one line that shows the full price and the credit taken off.
+            if ($order->usesCredit()) {
+                $lineItems = [$this->checkoutLineItem($order->amountDueByCardPence(), ['product_data' => [
+                    'name' => "{$package->name} — left to pay after gift credit",
+                    'description' => 'Total £'.number_format($chargeAmountPence / 100, 2).' (incl. fees), gift credit −£'.number_format($order->credit_applied_pence / 100, 2),
+                ]])];
+            }
+
             // Shared between the session and its PaymentIntent. Session metadata is
             // NOT propagated to the PaymentIntent/Charge by Stripe, and the Dashboard
             // payments list shows the PaymentIntent — so both get the full set.
@@ -342,6 +351,8 @@ class StripeService
                 'discount_pence' => $order->discount_pence,
                 'includes_test_pass_guarantee' => $order->includes_test_pass_guarantee ? 'yes' : 'no',
                 'test_pass_guarantee_pence' => $testPassGuaranteePence,
+                'credit_applied_pence' => (int) $order->credit_applied_pence,
+                'card_amount_pence' => $order->amountDueByCardPence(),
                 'environment' => config('app.env'),
             ];
 
@@ -1134,6 +1145,134 @@ class StripeService
         }
 
         return $items;
+    }
+
+    /**
+     * Check a gift voucher Stripe Price: it must be an active, one-off GBP
+     * price for exactly the voucher amount, so the page shows what Stripe charges.
+     */
+    public function isValidGiftVoucherPrice(string $priceId, int $amountPence): bool
+    {
+        try {
+            $price = $this->stripe->prices->retrieve($priceId);
+
+            return $price->active
+                && $price->currency === 'gbp'
+                && $price->type === 'one_time'
+                && (int) $price->unit_amount === $amountPence;
+        } catch (ApiErrorException $e) {
+            Log::error('Failed to retrieve gift voucher price', ['price_id' => $priceId, 'error' => $e->getMessage()]);
+
+            return false;
+        }
+    }
+
+    /**
+     * Create the Checkout session for a gift voucher purchase on the main
+     * DRIVE account. No payment method types are forced, so Klarna and other
+     * methods appear whenever Stripe's own settings offer them.
+     *
+     * @param  array<string, scalar|null>  $metadata
+     * @return array{success: bool, session_id?: string, url?: string, error?: string}
+     */
+    public function createGiftVoucherCheckoutSession(string $priceId, string $buyerEmail, string $description, array $metadata, string $successUrl, string $cancelUrl): array
+    {
+        try {
+            $session = $this->stripe->checkout->sessions->create([
+                'mode' => 'payment',
+                'line_items' => [['price' => $priceId, 'quantity' => 1]],
+                'customer_email' => $buyerEmail,
+                'client_reference_id' => (string) ($metadata['gift_voucher_purchase_id'] ?? ''),
+                'success_url' => $successUrl,
+                'cancel_url' => $cancelUrl,
+                'metadata' => $metadata,
+                'payment_intent_data' => [
+                    'description' => $description,
+                    'metadata' => $metadata,
+                ],
+            ]);
+
+            return ['success' => true, 'session_id' => $session->id, 'url' => $session->url];
+        } catch (ApiErrorException $e) {
+            Log::error('Failed to create gift voucher checkout session', ['error' => $e->getMessage(), 'metadata' => $metadata]);
+
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    public function retrieveCheckoutSession(string $sessionId): ?Session
+    {
+        try {
+            return $this->stripe->checkout->sessions->retrieve($sessionId);
+        } catch (ApiErrorException $e) {
+            Log::error('Failed to retrieve checkout session', ['session_id' => $sessionId, 'error' => $e->getMessage()]);
+
+            return null;
+        }
+    }
+
+    /**
+     * Refund part or all of a payment. The idempotency key stops a retried
+     * request refunding twice.
+     *
+     * @param  array<string, scalar|null>  $metadata
+     * @return array{success: bool, refund_id?: string, error?: string}
+     */
+    public function refundPaymentIntent(string $paymentIntentId, int $amountPence, string $idempotencyKey, array $metadata = []): array
+    {
+        try {
+            $refund = $this->stripe->refunds->create([
+                'payment_intent' => $paymentIntentId,
+                'amount' => $amountPence,
+                'metadata' => $metadata,
+            ], ['idempotency_key' => $idempotencyKey]);
+
+            if (in_array($refund->status, ['failed', 'canceled'], true)) {
+                Log::error('Stripe refund not completed', ['payment_intent' => $paymentIntentId, 'refund' => $refund->id, 'status' => $refund->status]);
+
+                return ['success' => false, 'refund_id' => $refund->id, 'error' => "Refund {$refund->status}"];
+            }
+
+            return ['success' => true, 'refund_id' => $refund->id];
+        } catch (ApiErrorException $e) {
+            Log::error('Stripe refund failed', ['payment_intent' => $paymentIntentId, 'amount_pence' => $amountPence, 'error' => $e->getMessage()]);
+
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * The live (not failed or cancelled) refunds Stripe holds for one gift
+     * voucher, matched by the `gift_voucher_id` metadata set when refunding.
+     * Read-only. Returns null when Stripe cannot be reached, so callers can
+     * refuse to refund rather than risk refunding twice.
+     *
+     * @return list<array{id: string, amount_pence: int, status: string}>|null
+     */
+    public function listGiftVoucherRefunds(string $paymentIntentId, int $giftVoucherId): ?array
+    {
+        try {
+            $refunds = [];
+            $page = $this->stripe->refunds->all(['payment_intent' => $paymentIntentId, 'limit' => 100]);
+
+            foreach ($page->autoPagingIterator() as $refund) {
+                if ((string) ($refund->metadata['gift_voucher_id'] ?? '') !== (string) $giftVoucherId) {
+                    continue;
+                }
+
+                if (in_array($refund->status, ['failed', 'canceled'], true)) {
+                    continue;
+                }
+
+                $refunds[] = ['id' => (string) $refund->id, 'amount_pence' => (int) $refund->amount, 'status' => (string) $refund->status];
+            }
+
+            return $refunds;
+        } catch (ApiErrorException $e) {
+            Log::error('Failed to list gift voucher refunds', ['payment_intent' => $paymentIntentId, 'gift_voucher_id' => $giftVoucherId, 'error' => $e->getMessage()]);
+
+            return null;
+        }
     }
 
     /**

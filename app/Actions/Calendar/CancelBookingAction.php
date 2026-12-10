@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Actions\Calendar;
 
 use App\Actions\Instructor\DeleteCalendarItemAction;
+use App\Actions\LearnerCredit\ReleaseReservedCreditAction;
+use App\Actions\LearnerCredit\RestoreCreditForCancelledLessonsAction;
 use App\Actions\Shared\Note\CreateNoteAction;
 use App\Actions\Student\Lesson\RecalculateStudentLessonNumbersAction;
 use App\Actions\Student\RevokeTestPassGuaranteeAction;
+use App\Enums\CreditActorSource;
 use App\Enums\LessonCancellationOutcome;
 use App\Enums\LessonCancellationReason;
 use App\Enums\LessonPaymentMethod;
@@ -26,6 +29,7 @@ use App\Notifications\CancelledPaidLessonsReviewNotification;
 use App\Services\InstructorCalendarService;
 use App\Services\OrderService;
 use App\Services\StripeService;
+use App\Support\BookingPayments;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -47,6 +51,8 @@ class CancelBookingAction
         protected RevokeTestPassGuaranteeAction $revokeTestPassGuarantee,
         protected StripeService $stripeService,
         protected DeleteCalendarItemAction $deleteCalendarItem,
+        protected ReleaseReservedCreditAction $releaseReservedCredit,
+        protected RestoreCreditForCancelledLessonsAction $restoreCreditForCancelledLessons,
     ) {}
 
     /**
@@ -61,6 +67,12 @@ class CancelBookingAction
      * notice given, and decides by hand whether to refund the pupil or pay the
      * instructor. Every cancelled lesson is noted on the instructor's profile
      * as Cancelled/Refund review or Cancelled/Unpaid.
+     *
+     * Gift credit (GV-15): the credit-paid part of a paid lesson cancelled
+     * with at least the late-cancellation notice goes back to the learner's
+     * balance automatically; Head Office still reviews the lesson and any
+     * card-paid part. Credit set aside for a booking still awaiting payment
+     * is released.
      *
      * A booking still awaiting its first payment is always cancelled as a
      * whole (its price covers every lesson), and its Stripe Checkout session
@@ -277,14 +289,21 @@ class CancelBookingAction
         $reasonText = $reasonCode->describe($details);
 
         $affectedDates = collect();
+        $creditRestored = [];
 
-        DB::transaction(function () use ($cancelSet, $reasonCode, $details, $affectedDates, $isUnpaidBooking, $order, $deletedByAdmin, $actor): void {
+        DB::transaction(function () use ($cancelSet, $reasonCode, $details, $affectedDates, $isUnpaidBooking, $order, $deletedByAdmin, $actor, $refundLessons, $hoursNotice, $reasonText, &$creditRestored): void {
             if ($isUnpaidBooking) {
                 $lockedOrder = Order::query()->whereKey($order->id)->lockForUpdate()->first();
 
                 if (! $lockedOrder?->isPending()) {
                     throw new RuntimeException('Payment for this booking has just come through. Refresh and cancel again to refund it.');
                 }
+
+                ($this->releaseReservedCredit)($lockedOrder, 'Booking cancelled before payment', $actor ? CreditActorSource::Staff : CreditActorSource::System, $actor);
+            }
+
+            if (! $deletedByAdmin && $order?->usesCredit()) {
+                $creditRestored = $this->restoreCreditForTimelyCancellations($order, $refundLessons, $hoursNotice, $reasonText, $actor);
             }
 
             foreach ($cancelSet as $lesson) {
@@ -340,13 +359,48 @@ class CancelBookingAction
 
         $this->noteOutcomesOnInstructor($instructor, $cancelSet, $outcomes, $order, $reasonText);
 
-        $this->sendNotifications($cancelSet, $refundLessons, $order, $reasonCode, $details, $hoursNotice, $orderCancelled, $actor, $guaranteeRemoved, $deletedByAdmin);
+        $this->sendNotifications($cancelSet, $refundLessons, $order, $reasonCode, $details, $hoursNotice, $orderCancelled, $actor, $guaranteeRemoved, $deletedByAdmin, $creditRestored);
 
         return [
             'cancelled_count' => $cancelSet->count(),
             'refund_required_count' => $refundLessons->count(),
             'payout_count' => 0,
         ];
+    }
+
+    /**
+     * Restore the credit-paid part of paid lessons cancelled with at least the
+     * late-cancellation notice (GV-15). Late cancellations keep their credit
+     * spent and are left to Head Office, like card payments.
+     *
+     * @param  Collection<int, Lesson>  $refundLessons
+     * @param  array<int, int|null>  $hoursNotice
+     * @return array<int, int> lesson id => credit restored in pence
+     */
+    protected function restoreCreditForTimelyCancellations(Order $order, Collection $refundLessons, array $hoursNotice, string $reasonText, ?User $actor): array
+    {
+        $timely = $refundLessons->filter(function (Lesson $lesson) use ($hoursNotice): bool {
+            $notice = $hoursNotice[$lesson->id] ?? null;
+
+            return $notice !== null && $notice >= BookingPayments::lateCancellationHours();
+        })->values();
+
+        if ($timely->isEmpty()) {
+            return [];
+        }
+
+        $restored = ($this->restoreCreditForCancelledLessons)($order, $timely, "Lesson cancelled with enough notice: {$reasonText}", $actor);
+
+        if ($restored !== [] && $order->student) {
+            $order->student->logActivity(
+                'Gift credit of £'.number_format(array_sum($restored) / 100, 2).' returned to the balance after a cancellation',
+                'payment',
+                ['type' => 'learner_credit_restored', 'order_id' => $order->id, 'lessons' => $restored],
+                'Gift credit returned after cancellation'
+            );
+        }
+
+        return $restored;
     }
 
     /**
@@ -648,6 +702,7 @@ class CancelBookingAction
         ?User $actor,
         bool $guaranteeRemoved = false,
         bool $deletedByAdmin = false,
+        array $creditRestored = [],
     ): void {
         $student = $order?->student;
         $instructor = $order?->instructor;
@@ -695,6 +750,7 @@ class CancelBookingAction
                     $actor?->name ?? 'System',
                     $guaranteeRemoved,
                     $deletedByAdmin,
+                    $creditRestored,
                 ));
         }
     }
