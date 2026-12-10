@@ -149,7 +149,7 @@ class GetInstructorListAction
                     'total_slots_4_weeks' => $availability['total_slots'],
                     'open_slots_2_weeks' => $availability['open_slots_next_2_weeks'],
                     'availability_rate' => $availability['availability_rate'],
-                    'needs_leads' => $isActive && $availability['needs_leads'],
+                    'needs_leads' => $isActive && ! $instructor->isMarkedFull() && $availability['needs_leads'],
                     'availability_status' => ($instructor->availability_status ?? InstructorAvailabilityStatus::Available)->value,
                     'availability_status_reason' => $instructor->availability_status_reason?->value,
                     'availability_status_reason_label' => $instructor->availabilityReasonLabel(),
