@@ -27,7 +27,7 @@ class ReserveCreditForOrderAction
     /**
      * Set aside credit for a pending pay-in-full order: it moves from the
      * spendable balance to "set aside", drawn from the credit that expires
-     * soonest first (or from `$preferredLotId` first, e.g. the voucher typed
+     * soonest first (or only from `$preferredLotId`, e.g. the voucher typed
      * at web checkout), and the order records how much credit it uses. The card is only asked
      * for what is left.
      *
@@ -56,6 +56,15 @@ class ReserveCreditForOrderAction
 
             // Credit past its end date is lapsed first, so it is never spent.
             ($this->expireCredit)($account);
+
+            if ($preferredLotId !== null) {
+                $preferredLotPence = (int) LearnerCreditLot::query()
+                    ->where('learner_credit_account_id', $account->id)
+                    ->whereKey($preferredLotId)
+                    ->spendable()
+                    ->value('remaining_pence');
+                $maxCreditPence = min($maxCreditPence ?? $preferredLotPence, $preferredLotPence);
+            }
 
             $split = LearnerCredit::split((int) $lockedOrder->total_price_pence, $account->available_pence, true, $maxCreditPence);
             $creditPence = $split['credit_to_apply_pence'];
