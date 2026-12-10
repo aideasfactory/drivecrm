@@ -503,7 +503,7 @@ const breadcrumbs = [{ title: 'Instructors' }]
                                             </Badge>
                                         </div>
                                         <span class="text-xs text-muted-foreground tabular-nums">
-                                            {{ instructor.open_slots_4_weeks }} open · {{ instructor.booked_slots_4_weeks }} booked
+                                            {{ instructor.open_slots_4_weeks }} open · {{ instructor.booked_slots_4_weeks }} booked · {{ instructor.open_slots_2_weeks }} in 2w
                                         </span>
                                     </div>
                                 </TableCell>
