@@ -82,7 +82,7 @@ class ExpireGiftVouchersAction
      * Returns the value lapsed, or null if the voucher was claimed, cancelled
      * or already expired in the meantime.
      */
-    protected function expireUnclaimedVoucher(int $voucherId): ?int
+    public function expireUnclaimedVoucher(int $voucherId): ?int
     {
         return DB::transaction(function () use ($voucherId): ?int {
             $voucher = GiftVoucher::query()->whereKey($voucherId)->lockForUpdate()->first();

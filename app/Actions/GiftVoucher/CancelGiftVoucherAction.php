@@ -17,6 +17,7 @@ class CancelGiftVoucherAction
     public function __construct(
         protected RemoveGiftVoucherValueAction $removeValue,
         protected RecordGiftVoucherEventAction $recordEvent,
+        protected ExpireGiftVouchersAction $expireVouchers,
     ) {}
 
     /**
@@ -28,6 +29,11 @@ class CancelGiftVoucherAction
     public function __invoke(GiftVoucher $voucher, string $reason, User $actor): GiftVoucher
     {
         return DB::transaction(function () use ($voucher, $reason, $actor): GiftVoucher {
+            if ($voucher->status === GiftVoucherStatus::Unclaimed && $voucher->isExpired()) {
+                $this->expireVouchers->expireUnclaimedVoucher($voucher->id);
+                $voucher->refresh();
+            }
+
             $unspent = $this->removeValue->unspentPence($voucher);
 
             $locked = ($this->removeValue)($voucher, $unspent, LearnerCreditEntryType::VoucherCancelled, "Voucher {$voucher->code} cancelled: {$reason}", $actor);
