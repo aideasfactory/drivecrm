@@ -134,6 +134,8 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
         ->name('instructors.show');
     Route::put('/instructors/{instructor}', [InstructorController::class, 'update'])
         ->name('instructors.update');
+    Route::put('/instructors/{instructor}/availability-status', [InstructorController::class, 'updateAvailabilityStatus'])
+        ->name('instructors.availability-status.update');
     Route::post('/instructors/{instructor}/profile-picture', [InstructorController::class, 'updateProfilePicture'])
         ->name('instructors.profile-picture.update');
     Route::delete('/instructors/{instructor}/profile-picture', [InstructorController::class, 'deleteProfilePicture'])
@@ -428,6 +430,14 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
         ->name('reports.low-availability');
     Route::get('/reports/low-availability/export', [ReportController::class, 'exportLowAvailability'])
         ->name('reports.low-availability.export');
+    Route::get('/reports/instructor-status-changes', [ReportController::class, 'instructorStatusChanges'])
+        ->name('reports.instructor-status-changes');
+    Route::get('/reports/instructor-status-changes/export', [ReportController::class, 'exportInstructorStatusChanges'])
+        ->name('reports.instructor-status-changes.export');
+    Route::get('/reports/instructor-availability-status', [ReportController::class, 'instructorAvailabilityStatus'])
+        ->name('reports.instructor-availability-status');
+    Route::get('/reports/instructor-availability-status/export', [ReportController::class, 'exportInstructorAvailabilityStatus'])
+        ->name('reports.instructor-availability-status.export');
     Route::get('/reports/invoice-due', [ReportController::class, 'invoiceDue'])
         ->name('reports.invoice-due');
     Route::get('/reports/invoice-due/export', [ReportController::class, 'exportInvoiceDue'])

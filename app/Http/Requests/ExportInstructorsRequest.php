@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests;
 
 use App\Actions\Instructor\GetInstructorListAction;
+use App\Enums\InstructorAvailabilityStatus;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -52,6 +53,7 @@ class ExportInstructorsRequest extends FormRequest
                 GetInstructorListAction::LOW_AVAILABILITY,
                 GetInstructorListAction::NOT_LOW_AVAILABILITY,
             ])],
+            'availability_status' => ['nullable', Rule::in(InstructorAvailabilityStatus::values())],
         ];
     }
 
@@ -69,6 +71,7 @@ class ExportInstructorsRequest extends FormRequest
             'stripe.in' => 'The Stripe filter must be connected or not_connected.',
             'availability.in' => 'The availability filter must be added or not_added.',
             'low_availability.in' => 'The low availability filter must be low or not_low.',
+            'availability_status.in' => 'The availability status filter must be available or full.',
         ];
     }
 }

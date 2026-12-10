@@ -81,10 +81,11 @@ class StepFourController extends Controller
 
         // If no instructor selected, get first available
         if (! $instructorId) {
-            $instructor = Instructor::with('user')->where('status', 'active')->first();
+            $instructor = Instructor::with('user')->where('status', 'active')->availableForNewLearners()->first();
             $instructorId = $instructor?->id;
         } else {
-            $instructor = Instructor::with('user')->find($instructorId);
+            $instructor = Instructor::with('user')->availableForNewLearners()->find($instructorId);
+            $instructorId = $instructor?->id;
         }
 
         // Get all available instructors for the dropdown (no postcode yet = none)
