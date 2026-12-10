@@ -112,7 +112,10 @@ class GetInstructorStatusChangeReportAction
         });
 
         $instructors = Instructor::query()
-            ->where('status', '!=', InstructorStatus::Archived->value)
+            ->where(function ($q): void {
+                $q->where('status', '!=', InstructorStatus::Archived->value)
+                    ->orWhereHas('availabilityStatusLogs');
+            })
             ->with('user:id,name')
             ->get()
             ->map(fn (Instructor $instructor): array => [
