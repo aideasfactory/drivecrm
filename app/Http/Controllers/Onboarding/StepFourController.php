@@ -200,6 +200,14 @@ class StepFourController extends Controller
             'validated_data' => $validated,
         ]);
 
+        $targetInstructorId = $validated['instructor_id'] ?? ($enquiry->getStepData(2)['instructor_id'] ?? null);
+
+        if ($targetInstructorId && ! Instructor::query()->availableForNewLearners()->whereKey($targetInstructorId)->exists()) {
+            return back()->withErrors([
+                'instructor_id' => 'This instructor is currently marked as Full and not accepting new learners. Please select another instructor.',
+            ]);
+        }
+
         // If instructor changed, update step 2 as well
         if (! empty($validated['instructor_id'])) {
             $enquiry->setStepData(2, ['instructor_id' => $validated['instructor_id']]);
