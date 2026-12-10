@@ -42,7 +42,11 @@ const props = defineProps<Props>();
 
 const filter = ref<'all' | 'needs_leads'>('all');
 
-const exportUrl = exportAvailability.url();
+const exportUrl = computed(() =>
+    exportAvailability.url({
+        query: filter.value === 'needs_leads' ? { filter: 'needs_leads' } : {},
+    }),
+);
 
 const filteredInstructors = computed(() => {
     if (filter.value === 'needs_leads') {

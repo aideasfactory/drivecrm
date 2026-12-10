@@ -269,11 +269,18 @@ class ReportController extends Controller
     /**
      * Download the next-4-weeks instructor availability analytics as a CSV file.
      */
-    public function exportAvailability(): StreamedResponse
+    public function exportAvailability(Request $request): StreamedResponse
     {
-        $analytics = $this->reportService->getAvailabilityAnalytics();
+        $validated = $request->validate([
+            'filter' => ['nullable', 'in:needs_leads'],
+        ]);
 
-        return response()->streamDownload(function () use ($analytics): void {
+        $analytics = $this->reportService->getAvailabilityAnalytics();
+        $instructors = ($validated['filter'] ?? null) === 'needs_leads'
+            ? $analytics['instructors']->where('needs_leads', true)->values()
+            : $analytics['instructors'];
+
+        return response()->streamDownload(function () use ($instructors): void {
             $handle = fopen('php://output', 'w');
             fputcsv($handle, [
                 'Instructor',
@@ -285,7 +292,7 @@ class ReportController extends Controller
                 'Open Slots (2 wks)',
             ]);
 
-            foreach ($analytics['instructors'] as $instructor) {
+            foreach ($instructors as $instructor) {
                 fputcsv($handle, [
                     $instructor['name'],
                     $instructor['needs_leads'] ? 'Yes' : 'No',
