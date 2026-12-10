@@ -114,7 +114,24 @@ class InstructorController extends Controller
 
         return response()->streamDownload(function () use ($instructors): void {
             $handle = fopen('php://output', 'w');
-            fputcsv($handle, ['Name', 'Email', 'Mobile', 'Availability Status', 'Full Reason', 'Onboarding email sent', 'Signed up', 'Stripe connected', 'Availability added', 'Slots added', 'Low availability']);
+            fputcsv($handle, [
+                'Name',
+                'Email',
+                'Mobile',
+                'Availability Status',
+                'Full Reason',
+                'Onboarding email sent',
+                'Signed up',
+                'Stripe connected',
+                'Availability added',
+                'Slots added',
+                'Low availability',
+                'Availability % (4 wks)',
+                'Open slots (4 wks)',
+                'Booked slots (4 wks)',
+                'Open slots (2 wks)',
+                'Needs leads',
+            ]);
 
             foreach ($instructors as $instructor) {
                 fputcsv($handle, [
@@ -129,6 +146,11 @@ class InstructorController extends Controller
                     $instructor['availability_added'] ? 'Y' : 'N',
                     $instructor['total_available_slots'],
                     $instructor['low_availability'] ? 'Y' : 'N',
+                    $instructor['availability_rate'],
+                    $instructor['open_slots_4_weeks'],
+                    $instructor['booked_slots_4_weeks'],
+                    $instructor['open_slots_2_weeks'],
+                    $instructor['needs_leads'] ? 'Y' : 'N',
                 ]);
             }
 

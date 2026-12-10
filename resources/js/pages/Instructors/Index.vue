@@ -38,8 +38,10 @@ type SignedUpFilter = '' | 'signed_up' | 'not_signed_up'
 type StripeFilter = '' | 'connected' | 'not_connected'
 type AvailabilityFilter = '' | 'added' | 'not_added'
 type LowAvailabilityFilter = '' | 'low' | 'not_low'
+type NeedsLeadsFilter = '' | 'yes' | 'no'
 type AvailabilityStatusFilter = '' | 'available' | 'full'
 type SlotsSort = '' | 'asc' | 'desc'
+type AvailabilitySort = '' | 'asc' | 'desc'
 
 interface Filters {
     setup: SetupFilter
@@ -48,6 +50,7 @@ interface Filters {
     stripe: StripeFilter
     availability: AvailabilityFilter
     low_availability: LowAvailabilityFilter
+    needs_leads: NeedsLeadsFilter
     availability_status: AvailabilityStatusFilter
 }
 
@@ -65,8 +68,10 @@ const signedUpFilter = ref<SignedUpFilter>(fromQuery('signed_up', ['signed_up', 
 const stripeFilter = ref<StripeFilter>(fromQuery('stripe', ['connected', 'not_connected']))
 const availabilityFilter = ref<AvailabilityFilter>(fromQuery('availability', ['added', 'not_added']))
 const lowAvailabilityFilter = ref<LowAvailabilityFilter>(fromQuery('low_availability', ['low', 'not_low']))
+const needsLeadsFilter = ref<NeedsLeadsFilter>(fromQuery('needs_leads', ['yes', 'no']))
 const availabilityStatusFilter = ref<AvailabilityStatusFilter>(fromQuery('availability_status', ['available', 'full']))
 const slotsSort = ref<SlotsSort>(fromQuery('sort_slots', ['asc', 'desc']))
+const availabilitySort = ref<AvailabilitySort>(fromQuery('sort_availability', ['asc', 'desc']))
 
 const filterSelectClass =
     'h-9 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring'
@@ -97,6 +102,7 @@ const currentFilters = computed<Filters>(() => ({
     stripe: stripeFilter.value,
     availability: availabilityFilter.value,
     low_availability: lowAvailabilityFilter.value,
+    needs_leads: needsLeadsFilter.value,
     availability_status: availabilityStatusFilter.value,
 }))
 
@@ -115,12 +121,31 @@ const matches = (instructor: Instructor, filters: Filters) => {
         matchesFilter(instructor.stripe_connected, filters.stripe, 'connected') &&
         matchesFilter(instructor.availability_added, filters.availability, 'added') &&
         matchesFilter(instructor.low_availability, filters.low_availability, 'low') &&
+        matchesFilter(instructor.needs_leads, filters.needs_leads, 'yes') &&
         (filters.availability_status === '' || instructor.availability_status === filters.availability_status)
     )
 }
 
 const filteredInstructors = computed(() => {
     const rows = props.instructors.filter((instructor) => matches(instructor, currentFilters.value))
+
+    if (availabilitySort.value !== '') {
+        const direction = availabilitySort.value === 'asc' ? 1 : -1
+
+        return [...rows].sort((a, b) => {
+            if (availabilitySort.value === 'desc' && a.needs_leads !== b.needs_leads) {
+                return a.needs_leads ? -1 : 1
+            }
+
+            const rateDiff = (a.availability_rate - b.availability_rate) * direction
+            if (rateDiff !== 0) {
+                return rateDiff
+            }
+
+            return (a.open_slots_4_weeks - b.open_slots_4_weeks) * direction
+        })
+    }
+
     const direction = slotsSort.value === 'asc' ? 1 : slotsSort.value === 'desc' ? -1 : 0
 
     return direction === 0
@@ -129,8 +154,23 @@ const filteredInstructors = computed(() => {
 })
 
 const toggleSlotsSort = () => {
+    availabilitySort.value = ''
     slotsSort.value = slotsSort.value === '' ? 'asc' : slotsSort.value === 'asc' ? 'desc' : ''
 }
+
+const toggleAvailabilitySort = () => {
+    slotsSort.value = ''
+    availabilitySort.value = availabilitySort.value === '' ? 'desc' : availabilitySort.value === 'desc' ? 'asc' : ''
+}
+
+const availabilityTitle = (instructor: Instructor) =>
+    [
+        `Next 4 weeks: ${instructor.open_slots_4_weeks} open, ${instructor.booked_slots_4_weeks} booked (${instructor.total_slots_4_weeks} total)`,
+        `Next 2 weeks: ${instructor.open_slots_2_weeks} open`,
+        instructor.needs_leads
+            ? 'Needs leads (>10% available and 2+ open in next 2 weeks)'
+            : 'Does not meet needs leads threshold (>10% available and 2+ open in next 2 weeks)',
+    ].join('\n')
 
 const slotsTitle = (instructor: Instructor) =>
     instructor.available_slots_by_week
@@ -157,6 +197,7 @@ const clearFilters = () => {
     stripeFilter.value = ''
     availabilityFilter.value = ''
     lowAvailabilityFilter.value = ''
+    needsLeadsFilter.value = ''
     availabilityStatusFilter.value = ''
 }
 
@@ -173,8 +214,11 @@ const filterQuery = computed(() => {
     return query
 })
 
-watch([filterQuery, slotsSort], ([query, sort]) => {
-    const params = new URLSearchParams(sort ? { ...query, sort_slots: sort } : query).toString()
+watch([filterQuery, slotsSort, availabilitySort], ([query, sortSlots, sortAvailability]) => {
+    const merged: Record<string, string> = { ...query }
+    if (sortSlots) merged.sort_slots = sortSlots
+    if (sortAvailability) merged.sort_availability = sortAvailability
+    const params = new URLSearchParams(merged).toString()
     window.history.replaceState(
         window.history.state,
         '',
@@ -340,6 +384,15 @@ const breadcrumbs = [{ title: 'Instructors' }]
                         <option value="not_low">Low availability: No ({{ optionCount('low_availability', 'not_low') }})</option>
                     </select>
                     <select
+                        v-model="needsLeadsFilter"
+                        aria-label="Filter by needs leads"
+                        :class="filterSelectClass"
+                    >
+                        <option value="">Needs leads: All ({{ optionCount('needs_leads', '') }})</option>
+                        <option value="yes">Needs leads: Yes ({{ optionCount('needs_leads', 'yes') }})</option>
+                        <option value="no">Needs leads: No ({{ optionCount('needs_leads', 'no') }})</option>
+                    </select>
+                    <select
                         v-model="availabilityStatusFilter"
                         aria-label="Filter by Full / Available status"
                         :class="filterSelectClass"
@@ -377,6 +430,19 @@ const breadcrumbs = [{ title: 'Instructors' }]
                                         Slots added
                                         <ArrowUp v-if="slotsSort === 'asc'" class="h-3 w-3" />
                                         <ArrowDown v-else-if="slotsSort === 'desc'" class="h-3 w-3" />
+                                        <ArrowUpDown v-else class="h-3 w-3" />
+                                    </button>
+                                </TableHead>
+                                <TableHead>
+                                    <button
+                                        type="button"
+                                        class="inline-flex items-center gap-1 whitespace-nowrap hover:text-foreground"
+                                        title="Open slots ÷ total slots over the next 4 weeks. Needs leads = >10% available and 2+ open slots in the next 2 weeks."
+                                        @click="toggleAvailabilitySort"
+                                    >
+                                        Availability (4 wks)
+                                        <ArrowUp v-if="availabilitySort === 'asc'" class="h-3 w-3" />
+                                        <ArrowDown v-else-if="availabilitySort === 'desc'" class="h-3 w-3" />
                                         <ArrowUpDown v-else class="h-3 w-3" />
                                     </button>
                                 </TableHead>
@@ -449,6 +515,21 @@ const breadcrumbs = [{ title: 'Instructors' }]
                                         </Badge>
                                     </div>
                                 </TableCell>
+                                <TableCell>
+                                    <div class="flex flex-col gap-0.5 whitespace-nowrap" :title="availabilityTitle(instructor)">
+                                        <div class="flex items-center gap-2">
+                                            <span class="font-medium tabular-nums">
+                                                {{ instructor.availability_rate }}%
+                                            </span>
+                                            <Badge v-if="instructor.needs_leads" variant="default">
+                                                Needs leads
+                                            </Badge>
+                                        </div>
+                                        <span class="text-xs text-muted-foreground tabular-nums">
+                                            {{ instructor.open_slots_4_weeks }} open · {{ instructor.booked_slots_4_weeks }} booked · {{ instructor.open_slots_2_weeks }} in 2w
+                                        </span>
+                                    </div>
+                                </TableCell>
                                 <TableCell class="text-right">
                                     <span class="font-medium tabular-nums">
                                         {{ instructor.pupils_count }}
@@ -461,7 +542,7 @@ const breadcrumbs = [{ title: 'Instructors' }]
                                 </TableCell>
                             </TableRow>
                             <TableRow v-if="filteredInstructors.length === 0">
-                                <TableCell colspan="5" class="text-center">
+                                <TableCell colspan="6" class="text-center">
                                     <div class="py-8 text-muted-foreground">
                                         No instructors found
                                     </div>

@@ -13,6 +13,12 @@ export interface Instructor {
   available_slots_by_week: number[]
   total_available_slots: number
   low_availability: boolean
+  open_slots_4_weeks: number
+  booked_slots_4_weeks: number
+  total_slots_4_weeks: number
+  open_slots_2_weeks: number
+  availability_rate: number
+  needs_leads: boolean
   availability_status: 'available' | 'full'
   availability_status_reason: string | null
   availability_status_reason_label: string | null

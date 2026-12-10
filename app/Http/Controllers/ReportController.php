@@ -269,23 +269,40 @@ class ReportController extends Controller
     }
 
     /**
-     * Download the instructor availability analytics as a CSV file.
+     * Download the next-4-weeks instructor availability analytics as a CSV file.
      */
-    public function exportAvailability(): StreamedResponse
+    public function exportAvailability(Request $request): StreamedResponse
     {
+        $validated = $request->validate([
+            'filter' => ['nullable', 'in:needs_leads'],
+        ]);
+
         $analytics = $this->reportService->getAvailabilityAnalytics();
+        $instructors = ($validated['filter'] ?? null) === 'needs_leads'
+            ? $analytics['instructors']->where('needs_leads', true)->values()
+            : $analytics['instructors'];
 
-        return response()->streamDownload(function () use ($analytics): void {
+        return response()->streamDownload(function () use ($instructors): void {
             $handle = fopen('php://output', 'w');
-            fputcsv($handle, ['Instructor', 'Total Slots', 'Booked', 'Free', 'Utilization %']);
+            fputcsv($handle, [
+                'Instructor',
+                'Needs Leads',
+                'Availability % (4 wks)',
+                'Open Slots (4 wks)',
+                'Booked Slots (4 wks)',
+                'Total Slots (4 wks)',
+                'Open Slots (2 wks)',
+            ]);
 
-            foreach ($analytics['instructors'] as $instructor) {
+            foreach ($instructors as $instructor) {
                 fputcsv($handle, [
                     $instructor['name'],
+                    $instructor['needs_leads'] ? 'Yes' : 'No',
+                    $instructor['availability_rate'],
+                    $instructor['open_slots'],
+                    $instructor['booked_slots'],
                     $instructor['total_slots'],
-                    $instructor['total_booked'],
-                    $instructor['total_free'],
-                    $instructor['utilization_rate'],
+                    $instructor['open_slots_next_2_weeks'],
                 ]);
             }
 
@@ -557,7 +574,7 @@ class ReportController extends Controller
             [
                 'key' => 'availability',
                 'title' => 'Instructor Availability & Booking',
-                'description' => 'Slot utilisation per instructor — booked vs free capacity.',
+                'description' => 'Next 4 weeks slot availability % per instructor and who needs leads (>10% open and 2+ open slots in the next 2 weeks).',
                 'icon' => 'CalendarCheck',
                 'route' => route('reports.availability'),
             ],
