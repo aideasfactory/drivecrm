@@ -339,11 +339,21 @@ class StepSixController extends Controller
         $lot = LearnerCreditLot::query()->where('gift_voucher_id', $voucher->id)->first();
         $value = (int) ($lot?->remaining_pence ?? 0);
 
-        if ($value <= 0 || $lot->isExpired()) {
+        if ($lot?->isExpired()) {
+            throw LearnerCreditException::expired($lot->expires_at);
+        }
+
+        if ($value <= 0) {
             return 0;
         }
 
-        return ($this->reserveCreditForOrder)($order->refresh(), null, $value, CreditActorSource::Learner, $student->user, $lot->id);
+        $applied = ($this->reserveCreditForOrder)($order->refresh(), null, $value, CreditActorSource::Learner, $student->user, $lot->id);
+
+        if ($applied === 0 && $lot->refresh()->isExpired()) {
+            throw LearnerCreditException::expired($lot->expires_at);
+        }
+
+        return $applied;
     }
 
     protected function formatPence(int $pence): string
