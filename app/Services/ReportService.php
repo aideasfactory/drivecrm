@@ -90,9 +90,9 @@ class ReportService extends BaseService
     }
 
     /**
-     * Get instructor availability and booking analytics.
+     * Get next-4-weeks instructor availability and lead priority analytics.
      *
-     * @return array{instructors: Collection, summary: array{total_available: int, total_booked: int, total_free: int, overall_utilization: float}}
+     * @return array{instructors: Collection, summary: array{needs_leads_count: int, total_slots: int, total_booked: int, total_open: int, overall_availability: float}}
      */
     public function getAvailabilityAnalytics(): array
     {

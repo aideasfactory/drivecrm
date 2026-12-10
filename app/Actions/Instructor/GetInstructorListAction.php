@@ -38,9 +38,14 @@ class GetInstructorListAction
 
     public const NOT_LOW_AVAILABILITY = 'not_low';
 
+    public const NEEDS_LEADS = 'yes';
+
+    public const DOES_NOT_NEED_LEADS = 'no';
+
     public function __construct(
         protected GetLowAvailabilitySettingsAction $getLowAvailabilitySettings,
         protected GetWeeklyAvailableSlotsAction $getWeeklyAvailableSlots,
+        protected GetInstructorSlotAvailabilityAction $getInstructorSlotAvailability,
     ) {}
 
     /**
@@ -62,7 +67,7 @@ class GetInstructorListAction
      * Stripe-connected instructor with fewer than the minimum slots added
      * (open or booked) in any one of the next N weeks (GetWeeklyAvailableSlotsAction).
      *
-     * @param  array{search?: ?string, setup?: ?string, onboarding_email?: ?string, signed_up?: ?string, stripe?: ?string, availability?: ?string, low_availability?: ?string}  $filters
+     * @param  array{search?: ?string, setup?: ?string, onboarding_email?: ?string, signed_up?: ?string, stripe?: ?string, availability?: ?string, low_availability?: ?string, needs_leads?: ?string}  $filters
      * @return Collection<int, array{
      *     id: int,
      *     name: string,
@@ -78,6 +83,12 @@ class GetInstructorListAction
      *     available_slots_by_week: list<int>,
      *     total_available_slots: int,
      *     low_availability: bool,
+     *     open_slots_4_weeks: int,
+     *     booked_slots_4_weeks: int,
+     *     total_slots_4_weeks: int,
+     *     open_slots_2_weeks: int,
+     *     availability_rate: float,
+     *     needs_leads: bool,
      *     pupils_count: int,
      *     last_sync: string
      * }>
@@ -89,6 +100,8 @@ class GetInstructorListAction
         $currentTime = $now->format('H:i:s');
         $lowAvailability = ($this->getLowAvailabilitySettings)();
         $weeklySlots = ($this->getWeeklyAvailableSlots)($lowAvailability['weeks']);
+        $slotAvailability = ($this->getInstructorSlotAvailability)();
+        $emptySlotAvailability = GetInstructorSlotAvailabilityAction::emptyMetrics();
         $noSlots = array_fill(0, $lowAvailability['weeks'], 0);
 
         $rows = Instructor::query()
@@ -104,11 +117,13 @@ class GetInstructorListAction
                         ->orWhere('calendar_items.start_time', '>', $currentTime))),
             ])
             ->get()
-            ->map(function (Instructor $instructor) use ($lowAvailability, $weeklySlots, $noSlots): array {
+            ->map(function (Instructor $instructor) use ($lowAvailability, $weeklySlots, $slotAvailability, $emptySlotAvailability, $noSlots): array {
                 $stripeConnected = $instructor->isStripeConnected();
                 $onboardingEmailSent = ! $instructor->user->welcome_email_pending;
                 $availabilityAdded = (bool) $instructor->has_future_availability;
                 $slotsByWeek = $weeklySlots[$instructor->id] ?? $noSlots;
+                $availability = $slotAvailability[$instructor->id] ?? $emptySlotAvailability;
+                $isActive = $instructor->status === InstructorStatus::Active->value;
 
                 return [
                     'id' => $instructor->id,
@@ -124,9 +139,15 @@ class GetInstructorListAction
                     'setup_complete' => $onboardingEmailSent && $stripeConnected && $availabilityAdded,
                     'available_slots_by_week' => $slotsByWeek,
                     'total_available_slots' => array_sum($slotsByWeek),
-                    'low_availability' => $instructor->status === InstructorStatus::Active->value
+                    'low_availability' => $isActive
                         && $stripeConnected
                         && min($slotsByWeek) < $lowAvailability['min_slots_per_week'],
+                    'open_slots_4_weeks' => $availability['open_slots'],
+                    'booked_slots_4_weeks' => $availability['booked_slots'],
+                    'total_slots_4_weeks' => $availability['total_slots'],
+                    'open_slots_2_weeks' => $availability['open_slots_next_2_weeks'],
+                    'availability_rate' => $availability['availability_rate'],
+                    'needs_leads' => $isActive && $availability['needs_leads'],
                     'pupils_count' => (int) $instructor->students_count,
                     'last_sync' => $instructor->updated_at->diffForHumans(),
                     'pending_deletion_on' => $instructor->user->accountDeletionRequests->first()?->scheduled_for?->toDateString(),
@@ -138,7 +159,7 @@ class GetInstructorListAction
 
     /**
      * @param  Collection<int, array<string, mixed>>  $rows
-     * @param  array{search?: ?string, setup?: ?string, onboarding_email?: ?string, signed_up?: ?string, stripe?: ?string, availability?: ?string, low_availability?: ?string}  $filters
+     * @param  array{search?: ?string, setup?: ?string, onboarding_email?: ?string, signed_up?: ?string, stripe?: ?string, availability?: ?string, low_availability?: ?string, needs_leads?: ?string}  $filters
      * @return Collection<int, array<string, mixed>>
      */
     private function applyFilters(Collection $rows, array $filters): Collection
@@ -157,6 +178,7 @@ class GetInstructorListAction
             'stripe_connected' => $this->expectedFlag($filters['stripe'] ?? null, self::STRIPE_CONNECTED, self::STRIPE_NOT_CONNECTED),
             'availability_added' => $this->expectedFlag($filters['availability'] ?? null, self::AVAILABILITY_ADDED, self::AVAILABILITY_NOT_ADDED),
             'low_availability' => $this->expectedFlag($filters['low_availability'] ?? null, self::LOW_AVAILABILITY, self::NOT_LOW_AVAILABILITY),
+            'needs_leads' => $this->expectedFlag($filters['needs_leads'] ?? null, self::NEEDS_LEADS, self::DOES_NOT_NEED_LEADS),
         ];
 
         foreach ($statusFilters as $field => $expected) {
