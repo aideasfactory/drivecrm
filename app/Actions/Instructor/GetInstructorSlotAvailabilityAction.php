@@ -48,7 +48,7 @@ class GetInstructorSlotAvailabilityAction
      */
     public function __invoke(?CarbonImmutable $now = null): array
     {
-        $now ??= CarbonImmutable::now();
+        $now = ($now ?? CarbonImmutable::now())->timezone('Europe/London');
         $today = $now->startOfDay();
         $todayDate = $today->toDateString();
         $currentTime = $now->format('H:i:s');
