@@ -23,6 +23,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('calendar:cleanup-drafts')->dailyAt('00:00');
         $schedule->command('orders:release-expired-holds')->everyMinute()->withoutOverlapping();
         $schedule->command('gift-vouchers:reconcile')->everyTenMinutes()->withoutOverlapping();
+        $schedule->command('gift-vouchers:expire')->hourly()->withoutOverlapping();
         $schedule->command('push:send-queued')->everyMinute();
         $schedule->command('reminders:send')->everyFiveMinutes()->withoutOverlapping();
         // No-op outside the UK send window in config/lessons.php (18:00-21:00 by default)

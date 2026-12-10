@@ -6,6 +6,8 @@ namespace App\Services;
 
 use App\Actions\GiftVoucher\ClaimGiftVoucherAction;
 use App\Actions\LearnerCredit\AddManualCreditAction;
+use App\Actions\LearnerCredit\ExpireLearnerCreditAction;
+use App\Actions\LearnerCredit\LockLearnerCreditAccountAction;
 use App\Actions\LearnerCredit\PreviewCreditCheckoutAction;
 use App\Enums\CreditActorSource;
 use App\Enums\LearnerCreditEntryType;
@@ -13,10 +15,12 @@ use App\Exceptions\LearnerCreditException;
 use App\Models\GiftVoucher;
 use App\Models\LearnerCreditAccount;
 use App\Models\LearnerCreditEntry;
+use App\Models\LearnerCreditLot;
 use App\Models\Package;
 use App\Models\Student;
 use App\Models\User;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 
 class LearnerCreditService extends BaseService
@@ -25,16 +29,60 @@ class LearnerCreditService extends BaseService
         protected ClaimGiftVoucherAction $claimGiftVoucher,
         protected AddManualCreditAction $addManualCredit,
         protected PreviewCreditCheckoutAction $previewCreditCheckout,
+        protected LockLearnerCreditAccountAction $lockAccount,
+        protected ExpireLearnerCreditAction $expireCredit,
     ) {}
 
     /**
      * The learner's credit account, or an empty one if they have never had
-     * credit (not saved).
+     * credit (not saved). Credit past its end date is lapsed first, so the
+     * balance shown is always what can be spent.
      */
     public function getAccount(Student $student): LearnerCreditAccount
     {
+        $this->expireLapsedCredit($student);
+
         return LearnerCreditAccount::query()->where('student_id', $student->id)->first()
             ?? new LearnerCreditAccount(['student_id' => $student->id, 'available_pence' => 0, 'reserved_pence' => 0]);
+    }
+
+    /**
+     * The learner's spendable credit split by end date, soonest first: one
+     * row per voucher, credit added by hand, or credit returned after a
+     * cancellation. Call after `getAccount()` so lapsed credit is gone.
+     *
+     * @return Collection<int, LearnerCreditLot>
+     */
+    public function getExpiringCredit(Student $student): Collection
+    {
+        $accountId = LearnerCreditAccount::query()->where('student_id', $student->id)->value('id');
+
+        if (! $accountId) {
+            return collect();
+        }
+
+        return LearnerCreditLot::query()
+            ->where('learner_credit_account_id', $accountId)
+            ->spendable()
+            ->with('giftVoucher:id,code')
+            ->soonestExpiringFirst()
+            ->get();
+    }
+
+    /**
+     * Take credit past its end date off the learner's balance now, rather
+     * than waiting for the hourly `gift-vouchers:expire` run. Does nothing
+     * (and takes no lock) when nothing has lapsed.
+     */
+    public function expireLapsedCredit(Student $student): int
+    {
+        $account = LearnerCreditAccount::query()->where('student_id', $student->id)->first();
+
+        if (! $account?->hasLapsedCredit()) {
+            return 0;
+        }
+
+        return DB::transaction(fn (): int => ($this->expireCredit)(($this->lockAccount)($student)));
     }
 
     /**
@@ -98,6 +146,8 @@ class LearnerCreditService extends BaseService
      */
     public function previewPackage(Student $student, Package $package, bool $useCredit = true): array
     {
+        $this->expireLapsedCredit($student);
+
         return ($this->previewCreditCheckout)($student, $package, $useCredit);
     }
 

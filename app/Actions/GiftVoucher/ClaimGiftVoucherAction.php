@@ -32,7 +32,9 @@ class ClaimGiftVoucherAction
      * be claimed again. The voucher row is locked, so two people entering the
      * same code at once cannot both claim it.
      *
-     * @throws LearnerCreditException not_found, already_claimed or cancelled
+     * The credit keeps the voucher's end date (12 months from purchase).
+     *
+     * @throws LearnerCreditException not_found, already_claimed, cancelled or expired
      */
     public function __invoke(Student $student, string $code, CreditActorSource $actorSource = CreditActorSource::Learner, ?User $actor = null): GiftVoucher
     {
@@ -53,6 +55,10 @@ class ClaimGiftVoucherAction
                 throw LearnerCreditException::cancelled();
             }
 
+            if ($voucher->claimed_by_student_id === null && $voucher->isExpired()) {
+                throw LearnerCreditException::expired($voucher->expires_at);
+            }
+
             if (! $voucher->isClaimable()) {
                 throw LearnerCreditException::alreadyClaimed();
             }
@@ -66,6 +72,7 @@ class ClaimGiftVoucherAction
                 'gift_voucher_id' => $voucher->id,
                 'original_pence' => $value,
                 'remaining_pence' => $value,
+                'expires_at' => $voucher->expires_at,
             ]);
 
             $account->update(['available_pence' => $account->available_pence + $value]);

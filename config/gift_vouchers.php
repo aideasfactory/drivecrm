@@ -45,6 +45,19 @@ return [
     'reconcile_days' => (int) env('GIFT_VOUCHER_RECONCILE_DAYS', 7),
 
     /*
+    | Vouchers expire this many months after purchase. Claimed credit keeps
+    | its voucher's end date; credit added by hand gets this many months
+    | from the day it is added.
+    */
+    'validity_months' => (int) env('GIFT_VOUCHER_VALIDITY_MONTHS', 12),
+
+    /*
+    | Credit returned after a cancelled lesson whose original credit has
+    | expired (or would expire sooner) stays usable for this many days.
+    */
+    'restore_grace_days' => (int) env('GIFT_VOUCHER_RESTORE_GRACE_DAYS', 30),
+
+    /*
     | Links shown in the voucher email (app stores and web onboarding).
     */
     'app_url' => env('GIFT_VOUCHER_APP_URL'),

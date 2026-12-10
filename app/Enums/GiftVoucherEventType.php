@@ -14,6 +14,7 @@ enum GiftVoucherEventType: string
     case Claimed = 'claimed';
     case Cancelled = 'cancelled';
     case Refunded = 'refunded';
+    case Expired = 'expired';
 
     public function label(): string
     {
@@ -26,6 +27,7 @@ enum GiftVoucherEventType: string
             self::Claimed => 'Claimed',
             self::Cancelled => 'Cancelled',
             self::Refunded => 'Refunded',
+            self::Expired => 'Expired unclaimed',
         };
     }
 }

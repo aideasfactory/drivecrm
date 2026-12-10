@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace App\Enums;
 
 /**
- * A paid gift voucher's state. There is no expired state: codes and credit
- * never expire.
+ * A paid gift voucher's state. A voucher expires 12 months after purchase:
+ * unclaimed, or with credit left on the learner's balance, it becomes
+ * Expired and the value left lapses.
  */
 enum GiftVoucherStatus: string
 {
@@ -14,6 +15,7 @@ enum GiftVoucherStatus: string
     case Claimed = 'claimed';
     case Spent = 'spent';
     case Cancelled = 'cancelled';
+    case Expired = 'expired';
 
     public function label(): string
     {
@@ -22,6 +24,7 @@ enum GiftVoucherStatus: string
             self::Claimed => 'Claimed / partly spent',
             self::Spent => 'Spent',
             self::Cancelled => 'Cancelled',
+            self::Expired => 'Expired',
         };
     }
 }

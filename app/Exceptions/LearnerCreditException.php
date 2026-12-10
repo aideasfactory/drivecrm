@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Exceptions;
 
+use App\Support\GiftVouchers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -11,7 +12,7 @@ use RuntimeException;
 /**
  * A gift voucher or credit request that cannot go ahead, with a stable
  * machine-readable reason for the app (e.g. `not_found`, `already_claimed`,
- * `cancelled`, `too_many_attempts`, `credit_balance_changed`,
+ * `cancelled`, `expired`, `too_many_attempts`, `credit_balance_changed`,
  * `credit_not_allowed_weekly`).
  */
 class LearnerCreditException extends RuntimeException
@@ -41,6 +42,13 @@ class LearnerCreditException extends RuntimeException
     public static function cancelled(): self
     {
         return new self('This voucher has been cancelled and can no longer be used.', 'cancelled', 410);
+    }
+
+    public static function expired(?\DateTimeInterface $expiredAt = null): self
+    {
+        $when = $expiredAt ? ' on '.GiftVouchers::formatDate($expiredAt) : '';
+
+        return new self("This voucher expired{$when} and can no longer be used.", 'expired', 410);
     }
 
     public static function tooManyAttempts(int $retryAfterSeconds): self

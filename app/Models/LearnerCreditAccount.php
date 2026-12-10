@@ -42,6 +42,15 @@ class LearnerCreditAccount extends Model
         return $this->hasMany(LearnerCreditLot::class);
     }
 
+    /**
+     * Whether any credit on this account is past its end date but not yet
+     * taken off the balance.
+     */
+    public function hasLapsedCredit(): bool
+    {
+        return $this->exists && $this->lots()->lapsed()->exists();
+    }
+
     public function entries(): HasMany
     {
         return $this->hasMany(LearnerCreditEntry::class);

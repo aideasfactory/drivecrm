@@ -27,6 +27,13 @@ interface CreditEntry {
     created_at: string | null
 }
 
+interface ExpiringCredit {
+    amount_pence: number
+    expires_at: string | null
+    source_label: string
+    voucher_code: string | null
+}
+
 const props = defineProps<{ studentId: number }>()
 
 const loading = ref(true)
@@ -34,6 +41,7 @@ const balance = ref(0)
 const reserved = ref(0)
 const canAddCredit = ref(false)
 const history = ref<CreditEntry[]>([])
+const expiring = ref<ExpiringCredit[]>([])
 
 const addOpen = ref(false)
 const amount = ref('')
@@ -43,6 +51,9 @@ const errors = ref<Record<string, string>>({})
 
 const formatCurrency = (pence: number): string =>
     new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(pence / 100)
+
+const formatDay = (date: string | null): string =>
+    date ? new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Never'
 
 const formatDate = (date: string | null): string =>
     date ? new Date(date).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'
@@ -55,6 +66,7 @@ async function load(): Promise<void> {
         reserved.value = data.reserved_pence
         canAddCredit.value = data.can_add_credit
         history.value = data.history ?? []
+        expiring.value = data.expiring ?? []
     } catch {
         toast.error('Failed to load gift credit')
     } finally {
@@ -99,6 +111,15 @@ onMounted(load)
                 <div><div class="text-sm text-muted-foreground">Balance</div><div class="text-2xl font-semibold tabular-nums">{{ formatCurrency(balance) }}</div></div>
                 <div v-if="reserved > 0"><div class="text-sm text-muted-foreground">Set aside for a checkout</div><div class="text-2xl font-semibold tabular-nums">{{ formatCurrency(reserved) }}</div></div>
             </div>
+            <div v-if="expiring.length > 0" class="space-y-2">
+                <div class="text-sm font-medium">Expires</div>
+                <div class="flex flex-wrap gap-2">
+                    <div v-for="(credit, index) in expiring" :key="index" class="rounded-md border px-3 py-2 text-sm">
+                        <span class="font-medium tabular-nums">{{ formatCurrency(credit.amount_pence) }}</span>
+                        <span class="text-muted-foreground"> · {{ credit.voucher_code ?? credit.source_label }} · {{ formatDay(credit.expires_at) }}</span>
+                    </div>
+                </div>
+            </div>
             <p v-if="history.length === 0" class="text-sm text-muted-foreground">No gift credit yet.</p>
             <Table v-else>
                 <TableHeader><TableRow><TableHead>When</TableHead><TableHead>What</TableHead><TableHead class="text-right">Amount</TableHead><TableHead class="text-right">Balance after</TableHead><TableHead>Who</TableHead><TableHead>Reason / detail</TableHead></TableRow></TableHeader>
@@ -121,7 +142,7 @@ onMounted(load)
             <SheetContent side="right" class="flex flex-col gap-4 overflow-y-auto sm:max-w-md">
                 <SheetHeader>
                     <SheetTitle>Add gift credit</SheetTitle>
-                    <SheetDescription>Owners only. The credit never expires, stacks with the learner's balance and is spent like voucher credit.</SheetDescription>
+                    <SheetDescription>Owners only. The credit expires 12 months from today, stacks with the learner's balance and is spent like voucher credit.</SheetDescription>
                 </SheetHeader>
                 <div class="space-y-4 px-4">
                     <div class="space-y-2">

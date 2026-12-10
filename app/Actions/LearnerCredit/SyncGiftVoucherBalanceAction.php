@@ -13,8 +13,8 @@ class SyncGiftVoucherBalanceAction
 {
     /**
      * Mirror a voucher lot's unspent value (spendable plus set aside) onto
-     * its voucher, and move it between Claimed and Spent. Cancelled vouchers
-     * keep their status. Run inside the transaction that changed the lot.
+     * its voucher, and move it between Claimed and Spent. Cancelled and
+     * expired vouchers keep their status. Run inside the transaction that changed the lot.
      */
     public function __invoke(LearnerCreditLot $lot): void
     {
@@ -36,7 +36,7 @@ class SyncGiftVoucherBalanceAction
 
         $status = $voucher->status;
 
-        if ($status !== GiftVoucherStatus::Cancelled) {
+        if (! in_array($status, [GiftVoucherStatus::Cancelled, GiftVoucherStatus::Expired], true)) {
             $status = $unspent > 0 ? GiftVoucherStatus::Claimed : GiftVoucherStatus::Spent;
         }
 

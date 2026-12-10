@@ -176,11 +176,12 @@ class ReportController extends Controller
             fputcsv($handle, ['Value spent', $money($totals['spent_pence'])]);
             fputcsv($handle, ['Credit restored after cancellations', $money($totals['restored_pence'])]);
             fputcsv($handle, ['Credit added by hand', $money($totals['manual_added_pence'])]);
+            fputcsv($handle, ['Expired unused (vouchers and credit)', $money($totals['expired_pence'])]);
             fputcsv($handle, ['Owed to learners now: unclaimed vouchers', $money($totals['outstanding_unclaimed_pence'])]);
             fputcsv($handle, ['Owed to learners now: credit balances', $money($totals['outstanding_balances_pence'])]);
             fputcsv($handle, ['Owed to learners now: total (not revenue)', $money($totals['outstanding_total_pence'])]);
             fputcsv($handle, []);
-            fputcsv($handle, ['Purchased At', 'Code', 'Value', 'Remaining', 'Refunded', 'Status', 'Buyer', 'Buyer Email', 'Recipient', 'Learner', 'Stripe Reference']);
+            fputcsv($handle, ['Purchased At', 'Code', 'Value', 'Remaining', 'Refunded', 'Expired', 'Expires At', 'Status', 'Buyer', 'Buyer Email', 'Recipient', 'Learner', 'Stripe Reference']);
 
             $text = fn (?string $value): string => preg_match('/^[=+\-@\t\r]/', (string) $value) ? "'".$value : (string) $value;
 
@@ -191,6 +192,8 @@ class ReportController extends Controller
                     $money($row['amount_pence']),
                     $money($row['remaining_pence']),
                     $money($row['refunded_pence']),
+                    $money($row['expired_pence']),
+                    $row['expires_at'] ? CarbonImmutable::parse($row['expires_at'])->timezone('Europe/London')->format('Y-m-d') : '',
                     $row['status_label'],
                     $text($row['buyer_name']),
                     $text($row['buyer_email']),

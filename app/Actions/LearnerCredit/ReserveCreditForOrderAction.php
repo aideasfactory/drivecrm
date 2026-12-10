@@ -21,13 +21,14 @@ class ReserveCreditForOrderAction
         protected LockLearnerCreditAccountAction $lockAccount,
         protected RecordLearnerCreditEntryAction $recordEntry,
         protected SyncGiftVoucherBalanceAction $syncVoucher,
+        protected ExpireLearnerCreditAction $expireCredit,
     ) {}
 
     /**
      * Set aside credit for a pending pay-in-full order: it moves from the
-     * spendable balance to "set aside", drawn from the oldest credit first,
-     * (or from `$preferredLotId` first, e.g. the voucher typed at web
-     * checkout), and the order records how much credit it uses. The card is only asked
+     * spendable balance to "set aside", drawn from the credit that expires
+     * soonest first (or from `$preferredLotId` first, e.g. the voucher typed
+     * at web checkout), and the order records how much credit it uses. The card is only asked
      * for what is left.
      *
      * With `$expectedCreditPence` (the figure the learner was shown) the
@@ -52,6 +53,9 @@ class ReserveCreditForOrderAction
             if ($lockedOrder->usesCredit() || ! $lockedOrder->isUpfront() || ! $lockedOrder->isPending()) {
                 return (int) $lockedOrder->credit_applied_pence;
             }
+
+            // Credit past its end date is lapsed first, so it is never spent.
+            ($this->expireCredit)($account);
 
             $split = LearnerCredit::split((int) $lockedOrder->total_price_pence, $account->available_pence, true, $maxCreditPence);
             $creditPence = $split['credit_to_apply_pence'];
@@ -92,9 +96,9 @@ class ReserveCreditForOrderAction
     {
         $lots = LearnerCreditLot::query()
             ->where('learner_credit_account_id', $accountId)
-            ->where('remaining_pence', '>', 0)
+            ->spendable()
             ->when($preferredLotId, fn ($query) => $query->orderByRaw('CASE WHEN id = ? THEN 0 ELSE 1 END', [$preferredLotId]))
-            ->orderBy('id')
+            ->soonestExpiringFirst()
             ->lockForUpdate()
             ->get();
 

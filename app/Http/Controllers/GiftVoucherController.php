@@ -13,6 +13,7 @@ use App\Models\GiftVoucher;
 use App\Models\GiftVoucherEvent;
 use App\Models\LearnerCreditAllocation;
 use App\Models\LearnerCreditEntry;
+use App\Models\LearnerCreditLot;
 use App\Models\Student;
 use App\Services\GiftVoucherService;
 use App\Services\LearnerCreditService;
@@ -87,6 +88,7 @@ class GiftVoucherController extends Controller
                 'cancelled_at' => $giftVoucher->cancelled_at?->toIso8601String(),
                 'cancelled_by' => $giftVoucher->cancelledBy?->name,
                 'cancellation_reason' => $giftVoucher->cancellation_reason,
+                'expired_at' => $giftVoucher->expired_at?->toIso8601String(),
                 'voucher_emailed_at' => $giftVoucher->voucher_emailed_at?->toIso8601String(),
                 'receipt_emailed_at' => $giftVoucher->receipt_emailed_at?->toIso8601String(),
             ],
@@ -143,6 +145,14 @@ class GiftVoucherController extends Controller
             'balance_pence' => (int) $account->available_pence,
             'reserved_pence' => (int) $account->reserved_pence,
             'can_add_credit' => $request->user()->hasFullOwnerAccess(),
+            'expiring' => $this->learnerCreditService->getExpiringCredit($student)
+                ->map(fn (LearnerCreditLot $lot): array => [
+                    'amount_pence' => (int) $lot->remaining_pence,
+                    'expires_at' => $lot->expires_at?->toIso8601String(),
+                    'source_label' => $lot->source->label(),
+                    'voucher_code' => $lot->giftVoucher?->code,
+                ])
+                ->values(),
             'history' => $this->learnerCreditService->getHistory($student, learnerFacing: false, limit: 200)
                 ->map(fn (LearnerCreditEntry $entry): array => $this->presentEntry($entry))
                 ->values(),
@@ -187,6 +197,8 @@ class GiftVoucherController extends Controller
             'recipient_name' => $purchase?->send_as_gift ? $purchase->recipient_name : null,
             'recipient_email' => $purchase?->send_as_gift ? $purchase->recipient_email : null,
             'purchased_at' => $voucher->purchased_at?->toIso8601String(),
+            'expires_at' => $voucher->expires_at?->toIso8601String(),
+            'expired_pence' => $voucher->expired_pence,
             'stripe_reference' => $voucher->stripe_payment_intent_id ?? $voucher->stripe_checkout_session_id,
             'learner' => $learner ? [
                 'id' => $learner->id,

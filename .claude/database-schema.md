@@ -1803,11 +1803,12 @@ A paid voucher and its code. `gift_voucher_purchase_id` and `stripe_checkout_ses
 |--------|------|-------------|-------------|
 | `id` | bigint unsigned | PRIMARY KEY | |
 | `gift_voucher_purchase_id` | uuid | UNIQUE, FK → gift_voucher_purchases.id | |
-| `code` | char(8) | UNIQUE | Random, alphabet `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no O/0/I/1). Never expires |
+| `code` | char(8) | UNIQUE | Random, alphabet `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no O/0/I/1). Valid until `expires_at` |
 | `amount_pence` | unsigned int | NOT NULL | Value paid |
 | `remaining_pence` | unsigned int | NOT NULL | Unclaimed: full value less refunds. Claimed: what is left of the learner's credit lot for this voucher |
 | `refunded_pence` | unsigned int | DEFAULT 0 | Refunded through Stripe |
-| `status` | varchar(20) | DEFAULT 'unclaimed', INDEX | `unclaimed`, `claimed` (claimed / partly spent), `spent`, `cancelled`. No expired status |
+| `expired_pence` | unsigned int | DEFAULT 0 | Value that lapsed at expiry (unclaimed value, or the learner's unspent credit from it). Added 2026-12-10 |
+| `status` | varchar(20) | DEFAULT 'unclaimed', INDEX | `unclaimed`, `claimed` (claimed / partly spent), `spent`, `cancelled`, `expired` (added 2026-12-10) |
 | `stripe_checkout_session_id` | varchar | UNIQUE | |
 | `stripe_payment_intent_id` | varchar | NULLABLE, INDEX | Used for refunds and search |
 | `claimed_by_student_id` | bigint unsigned | NULLABLE, FK → students.id (SET NULL) | |
@@ -1815,6 +1816,8 @@ A paid voucher and its code. `gift_voucher_purchase_id` and `stripe_checkout_ses
 | `cancelled_at` / `cancelled_by_user_id` / `cancellation_reason` | | NULLABLE | |
 | `voucher_emailed_at` / `receipt_emailed_at` | timestamp | NULLABLE | Set once sent; the reconcile command retries unsent emails |
 | `purchased_at` | timestamp | INDEX | When Stripe confirmed payment |
+| `expires_at` | timestamp | NULLABLE, INDEX | `purchased_at` + `gift_vouchers.validity_months` (12). Claimed credit keeps this date. NULL on rows created before 2026-12-10 (never expire). Added 2026-12-10 |
+| `expired_at` | timestamp | NULLABLE | When `gift-vouchers:expire` (hourly) lapsed it. Added 2026-12-10 |
 
 **Relationships:** belongsTo `GiftVoucherPurchase`, `claimedBy` Student, `cancelledBy` User; hasMany `GiftVoucherEvent`; hasOne `LearnerCreditLot`.
 
@@ -1822,7 +1825,7 @@ A paid voucher and its code. `gift_voucher_purchase_id` and `stripe_checkout_ses
 
 ### 38. **gift_voucher_events** (added 2026-12-07)
 
-Audit log for a voucher (GV-24): purchased, emailed, resent, claimed, cancelled, refunded.
+Audit log for a voucher (GV-24): purchased, emailed, resent, claimed, cancelled, refunded, expired (unclaimed vouchers only; lapsed claimed credit is a `learner_credit_entries` `expired` row).
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
@@ -1855,20 +1858,21 @@ One per learner. **This row is locked (`SELECT … FOR UPDATE`) for every credit
 
 ### 40. **learner_credit_lots** (added 2026-12-07)
 
-Where the credit came from: one lot per claimed voucher or manual add. Spending takes from the oldest lots first, so each voucher's remaining balance is known.
+Where the credit came from: one lot per claimed voucher, manual add, or grace return after a cancellation. Spending takes from the lot that expires soonest first (then oldest), so each voucher's remaining balance is known. Lots past `expires_at` are lapsed by `ExpireLearnerCreditAction` (hourly command, before every reserve, after every release, and on balance reads).
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
 | `id` | bigint unsigned | PRIMARY KEY | |
 | `learner_credit_account_id` | bigint unsigned | FK | |
-| `source` | varchar(20) | NOT NULL | `voucher` or `manual` |
+| `source` | varchar(20) | NOT NULL | `voucher`, `manual`, or `restored` (credit returned after a cancellation when the original lot had expired or had under 30 days left) |
 | `gift_voucher_id` | bigint unsigned | NULLABLE, UNIQUE, FK → gift_vouchers.id | Voucher lots |
 | `original_pence` | unsigned int | NOT NULL | |
 | `remaining_pence` | unsigned int | NOT NULL | Not yet set aside or spent |
 | `created_by_user_id` | bigint unsigned | NULLABLE, FK → users.id (SET NULL) | Owner, for manual adds |
 | `reason` | varchar(500) | NULLABLE | Manual add reason |
+| `expires_at` | timestamp | NULLABLE | Voucher lots: the voucher's `expires_at`. Manual: created + 12 months. Restored: cancellation + 30 days. NULL = never expires (only rows created before 2026-12-10). Added 2026-12-10 |
 
-Index: `learner_credit_lots_account_remaining_index` (`learner_credit_account_id`, `remaining_pence`).
+Indexes: `learner_credit_lots_account_remaining_index` (`learner_credit_account_id`, `remaining_pence`), `learner_credit_lots_account_expires_index` (`learner_credit_account_id`, `expires_at`).
 
 ---
 
@@ -1897,7 +1901,7 @@ The learner's credit ledger and audit log (GV-10, GV-20, GV-24). One row per cha
 |--------|------|-------------|-------------|
 | `id` | bigint unsigned | PRIMARY KEY | |
 | `learner_credit_account_id` | bigint unsigned | FK | |
-| `type` | varchar(30) | INDEX | `claimed`, `manual_added`, `reserved`, `released`, `spent`, `restored`, `voucher_cancelled`, `voucher_refunded` |
+| `type` | varchar(30) | INDEX | `claimed`, `manual_added`, `reserved`, `released`, `spent`, `restored`, `voucher_cancelled`, `voucher_refunded`, `expired` (added 2026-12-10) |
 | `amount_pence` | unsigned int | NOT NULL | Always positive; direction comes from `type` |
 | `available_after_pence` / `reserved_after_pence` | unsigned int | NOT NULL | Balance after this entry |
 | `gift_voucher_id` | bigint unsigned | NULLABLE, FK (SET NULL) | |

@@ -64,6 +64,7 @@ class GiftVoucherPurchaseController extends Controller
             'found' => $purchase !== null,
             'paid' => $voucher !== null,
             'amount' => $purchase ? GiftVouchers::formatPence($purchase->amount_pence) : null,
+            'expiresOn' => $voucher ? GiftVouchers::formatDate($voucher->expires_at) : null,
             'sentTo' => $purchase?->voucherRecipient()['email'],
             'isGift' => (bool) $purchase?->send_as_gift,
             'buyerEmail' => $purchase?->buyer_email,

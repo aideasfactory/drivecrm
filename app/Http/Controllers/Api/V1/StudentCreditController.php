@@ -27,7 +27,7 @@ class StudentCreditController extends Controller
     ) {}
 
     /**
-     * Current balance and history.
+     * Current balance, when it expires, and history.
      */
     public function show(Request $request): LearnerCreditResource|JsonResponse
     {
@@ -40,13 +40,14 @@ class StudentCreditController extends Controller
         return new LearnerCreditResource(
             $this->learnerCreditService->getAccount($student),
             $this->learnerCreditService->getHistory($student),
+            $this->learnerCreditService->getExpiringCredit($student),
         );
     }
 
     /**
      * Claim a voucher code onto the learner's balance. Failures return
-     * `reason`: not_found (404), already_claimed (409), cancelled (410) or
-     * too_many_attempts (429, with `retry_after_seconds`).
+     * `reason`: not_found (404), already_claimed (409), cancelled (410),
+     * expired (410) or too_many_attempts (429, with `retry_after_seconds`).
      */
     public function redeem(RedeemGiftVoucherRequest $request): JsonResponse
     {
@@ -65,9 +66,11 @@ class StudentCreditController extends Controller
         return response()->json([
             'message' => 'Gift voucher added to your credit.',
             'claimed_pence' => $voucher->creditLot?->original_pence ?? $voucher->amount_pence,
+            'expires_at' => $voucher->expires_at?->toIso8601String(),
             'credit' => new LearnerCreditResource(
                 $this->learnerCreditService->getAccount($student),
                 $this->learnerCreditService->getHistory($student, limit: 20),
+                $this->learnerCreditService->getExpiringCredit($student),
             ),
         ]);
     }

@@ -233,6 +233,7 @@ class StepSixController extends Controller
         $error = match (true) {
             $voucher === null => LearnerCreditException::notFound()->getMessage(),
             $voucher->isCancelled() => LearnerCreditException::cancelled()->getMessage(),
+            $voucher->isExpired() => LearnerCreditException::expired($voucher->expires_at)->getMessage(),
             ! $voucher->isClaimable() && ! $this->voucherClaimedByEnquiryStudent($enquiry, $voucher) => LearnerCreditException::alreadyClaimed()->getMessage(),
             default => null,
         };
@@ -257,7 +258,7 @@ class StepSixController extends Controller
     }
 
     /**
-     * @return array{code: string, value_pence: int, value: string}|null
+     * @return array{code: string, value_pence: int, value: string, expires_at: string|null, expires_on: string}|null
      */
     protected function giftVoucherSummary(Enquiry $enquiry): ?array
     {
@@ -269,7 +270,13 @@ class StepSixController extends Controller
 
         $value = $voucher->isClaimable() ? $voucher->remaining_pence : $this->voucherLotRemaining($voucher);
 
-        return ['code' => $voucher->code, 'value_pence' => $value, 'value' => GiftVouchers::formatPence($value)];
+        return [
+            'code' => $voucher->code,
+            'value_pence' => $value,
+            'value' => GiftVouchers::formatPence($value),
+            'expires_at' => $voucher->expires_at?->toIso8601String(),
+            'expires_on' => GiftVouchers::formatDate($voucher->expires_at),
+        ];
     }
 
     protected function appliedGiftVoucher(Enquiry $enquiry): ?GiftVoucher
@@ -332,7 +339,7 @@ class StepSixController extends Controller
         $lot = LearnerCreditLot::query()->where('gift_voucher_id', $voucher->id)->first();
         $value = (int) ($lot?->remaining_pence ?? 0);
 
-        if ($value <= 0) {
+        if ($value <= 0 || $lot->isExpired()) {
             return 0;
         }
 

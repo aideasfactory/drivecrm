@@ -19,6 +19,7 @@ class GiftVoucher extends Model
         'amount_pence',
         'remaining_pence',
         'refunded_pence',
+        'expired_pence',
         'status',
         'stripe_checkout_session_id',
         'stripe_payment_intent_id',
@@ -30,6 +31,8 @@ class GiftVoucher extends Model
         'voucher_emailed_at',
         'receipt_emailed_at',
         'purchased_at',
+        'expires_at',
+        'expired_at',
     ];
 
     protected function casts(): array
@@ -38,12 +41,15 @@ class GiftVoucher extends Model
             'amount_pence' => 'integer',
             'remaining_pence' => 'integer',
             'refunded_pence' => 'integer',
+            'expired_pence' => 'integer',
             'status' => GiftVoucherStatus::class,
             'claimed_at' => 'datetime',
             'cancelled_at' => 'datetime',
             'voucher_emailed_at' => 'datetime',
             'receipt_emailed_at' => 'datetime',
             'purchased_at' => 'datetime',
+            'expires_at' => 'datetime',
+            'expired_at' => 'datetime',
         ];
     }
 
@@ -74,7 +80,17 @@ class GiftVoucher extends Model
 
     public function isClaimable(): bool
     {
-        return $this->status === GiftVoucherStatus::Unclaimed && $this->remaining_pence > 0;
+        return $this->status === GiftVoucherStatus::Unclaimed && $this->remaining_pence > 0 && ! $this->isExpired();
+    }
+
+    /**
+     * Past its end date (12 months from purchase), whether or not the
+     * hourly `gift-vouchers:expire` run has marked it yet.
+     */
+    public function isExpired(): bool
+    {
+        return $this->status === GiftVoucherStatus::Expired
+            || ($this->expires_at !== null && $this->expires_at->isPast());
     }
 
     public function isCancelled(): bool

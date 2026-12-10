@@ -49,7 +49,7 @@ const previewFrom = computed(() => form.buyer_name.trim() || 'You')
 const previewMessage = computed(() => (form.send_as_gift ? form.message.trim() : ''))
 
 const reasons = [
-    { icon: Clock, title: 'Never expires', text: 'The credit stays on their account until they use it.' },
+    { icon: Clock, title: 'Valid for 12 months', text: 'From the day you buy it. The end date is on the voucher.' },
     { icon: Mail, title: 'Emailed straight away', text: 'With your personal message, ready to forward or print.' },
     { icon: CarFront, title: 'For any lessons', text: 'Put towards any lessons they book and pay for in full.' },
     { icon: Lock, title: 'Secure payment', text: 'Pay safely with Stripe. No account needed.' },
@@ -74,8 +74,8 @@ function submit(): void {
                 </span>
                 <h1 class="text-4xl font-bold tracking-tight sm:text-5xl">Give the gift of driving</h1>
                 <p class="text-lg text-muted-foreground">
-                    A {{ appName }} gift voucher is credit towards driving lessons. It never expires, and it lands in
-                    their inbox the moment you pay.
+                    A {{ appName }} gift voucher is credit towards driving lessons, valid for 12 months, and it lands
+                    in their inbox the moment you pay.
                 </p>
             </header>
 

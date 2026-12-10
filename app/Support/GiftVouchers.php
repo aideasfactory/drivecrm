@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use Carbon\CarbonImmutable;
+
 /**
  * Gift voucher rules: the fixed amounts and their Stripe prices, the code
- * alphabet and the personal message limit.
+ * alphabet, the personal message limit and how long credit lasts.
  */
 class GiftVouchers
 {
@@ -94,6 +96,36 @@ class GiftVouchers
         $escaped = (string) preg_replace('/([\\\\`*_{}\[\]()#+\-.!<>|~])/', '\\\\$1', $text);
 
         return str_replace("\n", "  \n> ", $escaped);
+    }
+
+    /**
+     * When credit bought or added at `$from` stops being usable.
+     */
+    public static function expiryFrom(\DateTimeInterface $from): CarbonImmutable
+    {
+        return CarbonImmutable::instance($from)->addMonthsNoOverflow(self::validityMonths());
+    }
+
+    public static function validityMonths(): int
+    {
+        return max(1, (int) config('gift_vouchers.validity_months', 12));
+    }
+
+    /**
+     * End date for credit returned after a cancellation when its original
+     * credit has expired or would expire within the grace period.
+     */
+    public static function restoreGraceExpiry(): CarbonImmutable
+    {
+        return CarbonImmutable::now()->addDays(max(1, (int) config('gift_vouchers.restore_grace_days', 30)));
+    }
+
+    /**
+     * A date as learners see it, e.g. "10 December 2027" (UK time).
+     */
+    public static function formatDate(?\DateTimeInterface $date): string
+    {
+        return $date ? CarbonImmutable::instance($date)->timezone('Europe/London')->format('j F Y') : '';
     }
 
     public static function formatPence(int $pence): string

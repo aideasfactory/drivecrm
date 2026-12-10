@@ -10,6 +10,7 @@ defineProps<{
     found: boolean
     paid: boolean
     amount: string | null
+    expiresOn: string | null
     sentTo: string | null
     isGift: boolean
     buyerEmail: string | null
@@ -41,6 +42,7 @@ defineProps<{
                         <p class="text-xs font-semibold uppercase tracking-widest text-white/75">{{ appName }} gift voucher</p>
                         <p class="mt-1 text-5xl font-extrabold tabular-nums tracking-tight">{{ amount }}</p>
                         <p class="mt-1 text-sm text-white/80">of driving lessons</p>
+                        <p v-if="expiresOn" class="mt-1 text-xs text-white/75">Valid until {{ expiresOn }}</p>
                     </div>
                     <div class="flex items-start gap-2 rounded-lg bg-white/15 px-4 py-3 text-sm">
                         <CheckCircle2 class="mt-0.5 h-4 w-4 shrink-0 text-amber-200" />
@@ -78,7 +80,8 @@ defineProps<{
                             </div>
                             <p class="text-muted-foreground">
                                 <span class="font-medium text-foreground">Redeem it when booking.</span>
-                                The code adds credit to their {{ appName }} account, online or in the app. It never expires.
+                                The code adds credit to their {{ appName }} account, online or in the app. It's valid for 12
+                                months<template v-if="expiresOn">, until {{ expiresOn }}</template>.
                             </p>
                         </div>
                     </template>

@@ -20,8 +20,9 @@ interface Voucher {
     amount_pence: number
     remaining_pence: number
     refunded_pence: number
+    expired_pence: number
     unspent_pence: number
-    status: 'unclaimed' | 'claimed' | 'spent' | 'cancelled'
+    status: 'unclaimed' | 'claimed' | 'spent' | 'cancelled' | 'expired'
     status_label: string
     buyer_name: string | null
     buyer_email: string | null
@@ -30,6 +31,8 @@ interface Voucher {
     send_as_gift: boolean
     message: string | null
     purchased_at: string | null
+    expires_at: string | null
+    expired_at: string | null
     stripe_reference: string | null
     learner: { id: number; name: string; email: string | null } | null
     claimed_at: string | null
@@ -127,7 +130,10 @@ function submitRefund(): void {
                     <h1 class="font-mono text-3xl font-bold tracking-widest">{{ voucher.code }}</h1>
                     <div class="mt-2 flex items-center gap-2">
                         <Badge>{{ voucher.status_label }}</Badge>
-                        <span class="text-sm text-muted-foreground">Purchased {{ formatDateTime(voucher.purchased_at) }}</span>
+                        <span class="text-sm text-muted-foreground">
+                            Purchased {{ formatDateTime(voucher.purchased_at) }}
+                            · {{ voucher.status === 'expired' ? 'Expired' : 'Expires' }} {{ formatDateTime(voucher.expired_at ?? voucher.expires_at) }}
+                        </span>
                     </div>
                 </div>
                 <div class="flex flex-wrap gap-2">
@@ -156,6 +162,7 @@ function submitRefund(): void {
                         <div class="flex justify-between"><span class="text-muted-foreground">Paid</span><span class="font-medium">{{ formatCurrency(voucher.amount_pence) }}</span></div>
                         <div class="flex justify-between"><span class="text-muted-foreground">Remaining</span><span class="font-medium">{{ formatCurrency(voucher.remaining_pence) }}</span></div>
                         <div class="flex justify-between"><span class="text-muted-foreground">Paid and still unspent</span><span class="font-medium">{{ formatCurrency(voucher.unspent_pence) }}</span></div>
+                        <div v-if="voucher.expired_pence > 0" class="flex justify-between"><span class="text-muted-foreground">Expired unused</span><span class="font-medium">{{ formatCurrency(voucher.expired_pence) }}</span></div>
                         <div class="flex justify-between"><span class="text-muted-foreground">Refunded</span><span class="font-medium">{{ formatCurrency(voucher.refunded_pence) }}</span></div>
                         <div class="flex justify-between"><span class="text-muted-foreground">Stripe</span><span class="font-mono text-xs">{{ voucher.stripe_reference ?? '—' }}</span></div>
                     </CardContent>

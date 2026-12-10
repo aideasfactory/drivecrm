@@ -14,6 +14,7 @@ enum LearnerCreditEntryType: string
     case Restored = 'restored';
     case VoucherCancelled = 'voucher_cancelled';
     case VoucherRefunded = 'voucher_refunded';
+    case Expired = 'expired';
 
     public function label(): string
     {
@@ -26,6 +27,7 @@ enum LearnerCreditEntryType: string
             self::Restored => 'Returned after cancellation',
             self::VoucherCancelled => 'Removed: voucher cancelled',
             self::VoucherRefunded => 'Removed: voucher refunded',
+            self::Expired => 'Expired',
         };
     }
 
@@ -37,14 +39,14 @@ enum LearnerCreditEntryType: string
     {
         return match ($this) {
             self::Claimed, self::ManualAdded, self::Released, self::Restored => 1,
-            self::Reserved, self::VoucherCancelled, self::VoucherRefunded => -1,
+            self::Reserved, self::VoucherCancelled, self::VoucherRefunded, self::Expired => -1,
             self::Spent => 0,
         };
     }
 
     /**
      * Entries shown in the learner's own history (claimed, spent, restored,
-     * added by hand, and removals). Set-aside and release are internal steps
+     * added by hand, removals and expiry). Set-aside and release are internal steps
      * of a checkout and only appear in the CRM audit log.
      *
      * @return list<self>
@@ -58,6 +60,7 @@ enum LearnerCreditEntryType: string
             self::Restored,
             self::VoucherCancelled,
             self::VoucherRefunded,
+            self::Expired,
         ];
     }
 }

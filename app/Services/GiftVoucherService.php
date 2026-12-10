@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Actions\GiftVoucher\CancelGiftVoucherAction;
 use App\Actions\GiftVoucher\CreateGiftVoucherCheckoutAction;
+use App\Actions\GiftVoucher\ExpireGiftVouchersAction;
 use App\Actions\GiftVoucher\FulfilGiftVoucherPurchaseAction;
 use App\Actions\GiftVoucher\ReconcileGiftVoucherPurchaseAction;
 use App\Actions\GiftVoucher\RefundGiftVoucherAction;
@@ -30,6 +31,7 @@ class GiftVoucherService extends BaseService
         protected CancelGiftVoucherAction $cancel,
         protected RefundGiftVoucherAction $refund,
         protected RemoveGiftVoucherValueAction $removeValue,
+        protected ExpireGiftVouchersAction $expire,
     ) {}
 
     /**
@@ -116,6 +118,17 @@ class GiftVoucherService extends BaseService
             });
 
         return ['checked' => $checked, 'created' => $created, 'emails_retried' => $retried];
+    }
+
+    /**
+     * Lapse unclaimed vouchers and learner credit past their end date
+     * (12 months from purchase, or from the day credit was added by hand).
+     *
+     * @return array{vouchers: int, voucher_pence: int, accounts: int, credit_pence: int}
+     */
+    public function expireLapsed(): array
+    {
+        return ($this->expire)();
     }
 
     /**

@@ -19,7 +19,7 @@ import FestiveVoucher from '@/components/GiftVouchers/FestiveVoucher.vue'
             </span>
             <h2 class="text-2xl font-bold leading-tight">Give the gift of driving</h2>
             <p class="text-sm text-white/85">
-                Driving lesson vouchers that never expire, emailed straight away with your personal message. No account
+                Driving lesson vouchers valid for 12 months, emailed straight away with your personal message. No account
                 needed.
             </p>
             <Button as-child size="lg" class="mt-1 w-full bg-white font-semibold text-red-700 shadow-md hover:bg-red-50">

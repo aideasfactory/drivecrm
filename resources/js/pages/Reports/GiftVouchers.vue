@@ -21,6 +21,7 @@ interface Totals {
     spent_pence: number
     restored_pence: number
     manual_added_pence: number
+    expired_pence: number
     outstanding_unclaimed_pence: number
     outstanding_balances_pence: number
     outstanding_total_pence: number
@@ -33,6 +34,8 @@ interface Row {
     amount_pence: number
     remaining_pence: number
     refunded_pence: number
+    expired_pence: number
+    expires_at: string | null
     status_label: string
     buyer_name: string | null
     recipient_name: string | null
@@ -67,6 +70,7 @@ const periodCards = computed(() => [
     { label: 'Value spent', value: props.report.totals.spent_pence },
     { label: 'Restored after cancellations', value: props.report.totals.restored_pence },
     { label: 'Credit added by hand', value: props.report.totals.manual_added_pence },
+    { label: 'Expired unused', value: props.report.totals.expired_pence },
 ])
 </script>
 
@@ -116,13 +120,14 @@ const periodCards = computed(() => [
                 <CardContent>
                     <p v-if="report.rows.length === 0" class="py-6 text-center text-sm text-muted-foreground">No vouchers sold in this period.</p>
                     <Table v-else>
-                        <TableHeader><TableRow><TableHead>Purchased</TableHead><TableHead>Code</TableHead><TableHead class="text-right">Value</TableHead><TableHead class="text-right">Remaining</TableHead><TableHead>Buyer</TableHead><TableHead>Recipient</TableHead><TableHead>Learner</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
+                        <TableHeader><TableRow><TableHead>Purchased</TableHead><TableHead>Code</TableHead><TableHead class="text-right">Value</TableHead><TableHead class="text-right">Remaining</TableHead><TableHead>Expires</TableHead><TableHead>Buyer</TableHead><TableHead>Recipient</TableHead><TableHead>Learner</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
                         <TableBody>
                             <TableRow v-for="row in report.rows" :key="row.id">
                                 <TableCell class="text-sm">{{ formatDate(row.purchased_at) }}</TableCell>
                                 <TableCell><Link :href="adminShow.url(row.id)" class="font-mono font-semibold underline">{{ row.code }}</Link></TableCell>
                                 <TableCell class="text-right tabular-nums">{{ formatCurrency(row.amount_pence) }}</TableCell>
                                 <TableCell class="text-right tabular-nums">{{ formatCurrency(row.remaining_pence) }}</TableCell>
+                                <TableCell class="text-sm">{{ row.expires_at ? formatDate(row.expires_at) : '—' }}</TableCell>
                                 <TableCell class="text-sm">{{ row.buyer_name }}</TableCell>
                                 <TableCell class="text-sm">{{ row.recipient_name ?? '—' }}</TableCell>
                                 <TableCell class="text-sm">{{ row.learner_name ?? '—' }}</TableCell>

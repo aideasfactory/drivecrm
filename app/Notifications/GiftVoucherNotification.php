@@ -46,6 +46,7 @@ class GiftVoucherNotification extends Notification implements ShouldQueue
             'amount' => GiftVouchers::formatPence($this->voucher->amount_pence),
             'code' => $this->voucher->code,
             'message' => GiftVouchers::escapeForMarkdown($purchase?->message),
+            'expires_on' => GiftVouchers::formatDate($this->voucher->expires_at),
             'onboarding_url' => route('onboarding.start'),
             'app_url' => (string) config('gift_vouchers.app_url'),
             'app_name' => config('app.name'),

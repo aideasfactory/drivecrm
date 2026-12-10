@@ -17,13 +17,14 @@ interface VoucherRow {
     code: string
     amount_pence: number
     remaining_pence: number
-    status: 'unclaimed' | 'claimed' | 'spent' | 'cancelled'
+    status: 'unclaimed' | 'claimed' | 'spent' | 'cancelled' | 'expired'
     status_label: string
     buyer_name: string | null
     buyer_email: string | null
     recipient_name: string | null
     recipient_email: string | null
     purchased_at: string | null
+    expires_at: string | null
     stripe_reference: string | null
     learner: { id: number; name: string; email: string | null } | null
 }
@@ -110,6 +111,7 @@ const statusVariant = (status: VoucherRow['status']): 'default' | 'secondary' | 
                                 <TableHead>Recipient</TableHead>
                                 <TableHead>Learner</TableHead>
                                 <TableHead>Purchased</TableHead>
+                                <TableHead>Expires</TableHead>
                                 <TableHead>Stripe</TableHead>
                                 <TableHead>Status</TableHead>
                             </TableRow>
@@ -132,6 +134,7 @@ const statusVariant = (status: VoucherRow['status']): 'default' | 'secondary' | 
                                 </TableCell>
                                 <TableCell class="text-sm">{{ voucher.learner?.name ?? '—' }}</TableCell>
                                 <TableCell class="text-sm">{{ formatDate(voucher.purchased_at) }}</TableCell>
+                                <TableCell class="text-sm">{{ voucher.expires_at ? formatDate(voucher.expires_at) : '—' }}</TableCell>
                                 <TableCell class="max-w-[10rem] truncate font-mono text-xs">{{ voucher.stripe_reference ?? '—' }}</TableCell>
                                 <TableCell><Badge :variant="statusVariant(voucher.status)">{{ voucher.status_label }}</Badge></TableCell>
                             </TableRow>

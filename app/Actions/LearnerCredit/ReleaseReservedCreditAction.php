@@ -18,12 +18,15 @@ class ReleaseReservedCreditAction
         protected LockLearnerCreditAccountAction $lockAccount,
         protected RecordLearnerCreditEntryAction $recordEntry,
         protected SyncGiftVoucherBalanceAction $syncVoucher,
+        protected ExpireLearnerCreditAction $expireCredit,
     ) {}
 
     /**
      * Give back credit set aside for an order that was never paid (payment
      * failed or abandoned, hold ran out, or the booking was cancelled before
      * payment). Spent credit is never touched. Safe to call more than once.
+     * Credit whose end date passed while it was set aside lapses straight
+     * after it is returned.
      *
      * Returns the credit returned in pence.
      */
@@ -73,6 +76,8 @@ class ReleaseReservedCreditAction
                 $reason,
                 orderId: $order->id,
             );
+
+            ($this->expireCredit)($account);
 
             return $released;
         });

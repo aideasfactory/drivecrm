@@ -7308,7 +7308,9 @@ Removes the user's stored Expo push token so no more push notifications are sent
 
 ### Student Gift Credit (Gift vouchers V1)
 
-Gift voucher credit for the signed-in learner. The learner is always taken from the token (`user.student`); no student id is sent. All money is integer pence (GBP). Credit never expires. Instructors never see it.
+Gift voucher credit for the signed-in learner. The learner is always taken from the token (`user.student`); no student id is sent. All money is integer pence (GBP). Instructors never see it.
+
+**Expiry (since 2026-12-10):** a voucher is valid for 12 months from the day it was bought. Claiming it does not restart the clock: the credit keeps the voucher's end date. Credit added by DRIVE expires 12 months after it was added. Credit returned after a cancelled lesson keeps its original end date, unless that date has passed or is less than 30 days away, in which case it is valid for 30 days from the cancellation. Expired credit is taken off the balance automatically (an `expired` history entry). The balance and checkout preview never include expired credit, and the soonest-expiring credit is always spent first. All dates are ISO 8601 (UTC); show them in UK time.
 
 **Error shape** for every credit error (redeem and booking with credit):
 
@@ -7321,6 +7323,7 @@ Gift voucher credit for the signed-in learner. The learner is always taken from 
 | `not_found` | 404 | No voucher with that code |
 | `already_claimed` | 409 | Code already claimed (by anyone, including this learner) |
 | `cancelled` | 410 | Voucher was cancelled or fully refunded |
+| `expired` | 410 | Voucher not claimed within 12 months of purchase. The message includes the date it expired |
 | `too_many_attempts` | 429 | 5 failed redeems per learner (or per device/IP) in 15 min. Body adds `retry_after_seconds`; `Retry-After` header set |
 | `credit_balance_changed` | 409 | Booking sent `expected_credit_pence` but the credit that would apply now differs (e.g. spent on another device). Body adds `expected_credit_pence`, `credit_to_apply_pence`. Refresh the preview and ask again |
 | `credit_not_allowed_weekly` | 422 | `use_credit: true` with `payment_mode: weekly` |
@@ -7332,7 +7335,7 @@ Gift voucher credit for the signed-in learner. The learner is always taken from 
 
 **Auth required:** Yes (Bearer token — student only)
 
-Current balance and the last 100 learner-facing history entries (newest first). Internal set-aside / returned-from-checkout entries are not listed.
+Current balance, when it expires, and the last 100 learner-facing history entries (newest first). Internal set-aside / returned-from-checkout entries are not listed.
 
 **Success Response:** `200 OK`
 ```json
@@ -7341,6 +7344,26 @@ Current balance and the last 100 learner-facing history entries (newest first). 
     "balance_pence": 30000,
     "reserved_pence": 0,
     "currency": "GBP",
+    "next_expiry": {
+      "amount_pence": 25000,
+      "expires_at": "2027-12-07T13:50:02+00:00"
+    },
+    "expiring": [
+      {
+        "amount_pence": 25000,
+        "expires_at": "2027-12-07T13:50:02+00:00",
+        "source": "voucher",
+        "source_label": "Gift voucher",
+        "voucher_code": "K7MXQ2PA"
+      },
+      {
+        "amount_pence": 5000,
+        "expires_at": "2027-12-09T10:12:44+00:00",
+        "source": "manual",
+        "source_label": "Added by DRIVE",
+        "voucher_code": null
+      }
+    ],
     "history": [
       {
         "id": 12,
@@ -7373,7 +7396,9 @@ Current balance and the last 100 learner-facing history entries (newest first). 
 }
 ```
 
-`type` values shown to learners: `claimed` (voucher), `manual_added` (added by DRIVE), `spent`, `restored` (returned after a cancellation with enough notice), `voucher_cancelled` / `voucher_refunded` (removed by staff). `direction`: `1` added, `-1` removed, `0` spent (the credit was already set aside, so `balance_after_pence` doesn't move on the `spent` row). Show `label` and `amount_pence`.
+`next_expiry`: the soonest end date on the balance and the total that expires that day, or `null` when the balance is £0. `expiring`: the balance split by end date, soonest first. Each row's `amount_pence` adds up to `balance_pence`. `source` is `voucher`, `manual` (added by DRIVE) or `restored` (returned after a cancellation with 30 days' grace). `voucher_code` is set only for `voucher`. Credit set aside for a checkout in progress (`reserved_pence`) is not listed.
+
+`type` values shown to learners: `claimed` (voucher), `manual_added` (added by DRIVE), `spent`, `restored` (returned after a cancellation with enough notice), `voucher_cancelled` / `voucher_refunded` (removed by staff), `expired` (credit passed its end date and was taken off the balance; `reason` is e.g. `"Voucher K7MXQ2PA expired"` or `"Credit expired"`). `direction`: `1` added, `-1` removed, `0` spent (the credit was already set aside, so `balance_after_pence` doesn't move on the `spent` row). Show `label` and `amount_pence`.
 
 **Errors:** `404` student profile not found.
 
@@ -7395,11 +7420,14 @@ Claims a voucher code onto the learner's credit. Codes are 8 characters from `AB
 {
   "message": "Gift voucher added to your credit.",
   "claimed_pence": 30000,
-  "credit": { "balance_pence": 30000, "reserved_pence": 0, "currency": "GBP", "history": [ ... ] }
+  "expires_at": "2027-12-07T13:50:02+00:00",
+  "credit": { "balance_pence": 30000, "reserved_pence": 0, "currency": "GBP", "next_expiry": { ... }, "expiring": [ ... ], "history": [ ... ] }
 }
 ```
 
-**Errors:** `422` missing `code`; `404 not_found`; `409 already_claimed`; `410 cancelled`; `429 too_many_attempts` (see table). No balance changes on any error.
+`expires_at`: when the claimed credit expires (12 months from the voucher's purchase, not from today). Show it in the success message, e.g. "£300 added. Use it by 7 December 2027."
+
+**Errors:** `422` missing `code`; `404 not_found`; `409 already_claimed`; `410 cancelled`; `410 expired`; `429 too_many_attempts` (see table). No balance changes on any error.
 
 ---
 
@@ -7556,7 +7584,7 @@ The `role` field is always returned in user responses. Use it to determine which
 | GET | `/api/v1/student/calendar/items` | Yes | Student | List attached instructor's available slots |
 | GET | `/api/v1/student/slot-offers` | Yes | Student | List active Short Notice Lesson Available offers |
 | POST | `/api/v1/student/slot-offers/{slotOffer}/accept` | Yes | Student | Accept/book a short-notice offer (first booking wins) |
-| GET | `/api/v1/student/credit` | Yes | Student | Gift credit balance + history |
+| GET | `/api/v1/student/credit` | Yes | Student | Gift credit balance, expiry + history |
 | POST | `/api/v1/student/credit/redeem` | Yes | Student | Claim a gift voucher code |
 | POST | `/api/v1/student/credit/checkout-preview` | Yes | Student | Pay-in-full figures with/without credit |
 | GET | `/api/v1/student/instructor` | Yes | Student | View attached instructor's public profile |
@@ -8853,6 +8881,7 @@ Bulk-upserts scores for a student. One request per save click (payload holds eve
 | 2026-11-25 | **Learner Terms acceptance.** New `GET /api/v1/student/terms` (current DRIVE+ Learner Terms as Markdown, privacy policy URL, the learner's acceptance) and `POST /api/v1/student/terms/accept` (`version`, `platform` ios\|android, `app_version`; `409` if a newer version was published meanwhile). **New additive field** `learner_terms` on the user object (`/auth/login`, `/auth/user`, `/auth/register/student`; `null` for instructors) with `requires_acceptance`, `is_update`, `current_version`, `current_published_at`, `accepted_version`, `accepted_at`. Terms are versioned in CRM Settings → Learner Terms; nobody is gated until the first version is published. Not enforced server-side on other endpoints yet. **App action (pupil):** full-screen terms gate after sign-in and on every app open while `learner_terms.requires_acceptance` is true; read-only Profile → Terms and Conditions page. See the user journey in `.claude/tasks/app-developer-learner-terms.md`. | Auth (login, user, register/student), Student Learner Terms (NEW show, accept) |
 | 2026-11-26 | **CRM only — owners can change or remove travel time.** New web route `PUT /instructors/{instructor}/calendar/items/{calendarItem}/travel-time` (session auth, owner role; instructors get `403`). Body `travel_time_minutes` (0, 15, 30, 45 or 60; `0` removes the travel block). `{calendarItem}` may be the slot / lesson or its travel block, and works for booked lessons. `422` on `travel_time_minutes` if the new block would overlap another diary item or run past midnight; `404` if the item isn't this instructor's. Response `{ "message": "Travel time updated." }`. Lessons, payments and the pupil are not touched. **App action:** none (no `/api/v1` change). | CRM diary (NEW travel-time) |
 | 2026-12-07 | **Gift vouchers V1 (backend).** New `GET /api/v1/student/credit`, `POST /api/v1/student/credit/redeem` and `POST /api/v1/student/credit/checkout-preview`. `POST /students/{student}/orders` (student, upfront) and `POST /student/slot-offers/{slotOffer}/accept` accept optional `use_credit` + `expected_credit_pence`; student responses add `payment_required`. Order object adds `credit_applied_pence` and `amount_to_pay_by_card_pence`. Errors use `{ message, reason }` (`not_found`, `already_claimed`, `cancelled`, `too_many_attempts` + `retry_after_seconds`, `credit_balance_changed`, `credit_not_allowed_weekly`, `credit_not_allowed`). Additive only: without `use_credit` nothing changes. **App action:** credit screen + redeem; offer credit (on by default) at every pay-in-full checkout using the preview; skip the card step when `payment_required` is `false`; refresh on `409 credit_balance_changed`. | Student Gift Credit (NEW), Orders (store), Slot Offers (accept), Order object |
+| 2026-12-10 | **Gift voucher and credit expiry (12 months).** `GET /api/v1/student/credit` adds `next_expiry` (`{ amount_pence, expires_at }` or `null`) and `expiring` (balance split by end date, soonest first). `POST /api/v1/student/credit/redeem` adds `expires_at` to the success response and a new error `410 expired`. New history `type`: `expired`. Credit is no longer "never expires": vouchers are valid 12 months from purchase (claimed credit keeps that date), DRIVE-added credit 12 months from when it was added, credit returned after a cancellation gets at least 30 days. Additive: no fields removed or renamed. **App action:** show the next expiry on the credit screen, the per-credit end dates, the `expires_at` after redeeming, handle `410 expired`, and remove any "never expires" text. | Student Gift Credit |
 ---
 
 > **IMPORTANT FOR DEVELOPERS:** This file is the single source of truth for the mobile API. Every new API feature MUST be documented here before it is considered complete. If the endpoint isn't in this file, it doesn't exist for the mobile app.

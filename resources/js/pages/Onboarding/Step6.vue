@@ -328,7 +328,7 @@
                             <p class="truncate text-sm font-medium">{{ giftVoucher.code }} &middot; {{ giftVoucher.value }}</p>
                             <p class="text-xs text-muted-foreground">
                               <template v-if="form.payment_mode === 'weekly'">
-                                Added to your credit to spend in the app. Choose Pay in full to use it on this booking.
+                                Added to your credit to spend in the app<template v-if="giftVoucher.expires_on"> by {{ giftVoucher.expires_on }}</template>. Choose Pay in full to use it on this booking.
                               </template>
                               <template v-else>Goes towards this booking.</template>
                             </p>

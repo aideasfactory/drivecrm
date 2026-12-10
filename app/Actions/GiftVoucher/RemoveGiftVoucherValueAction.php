@@ -98,11 +98,12 @@ class RemoveGiftVoucherValueAction
 
     /**
      * What is paid and still unspent on a voucher: its whole remaining value
-     * if unclaimed, otherwise the learner's spendable credit from it.
+     * if unclaimed, otherwise the learner's spendable credit from it. Nothing
+     * once the voucher has expired: lapsed value is not refunded.
      */
     public function unspentPence(GiftVoucher $voucher): int
     {
-        if ($voucher->status === GiftVoucherStatus::Cancelled) {
+        if ($voucher->status === GiftVoucherStatus::Cancelled || $voucher->isExpired()) {
             return 0;
         }
 

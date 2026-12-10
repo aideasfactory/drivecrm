@@ -11,6 +11,7 @@ use App\Models\LearnerCreditAccount;
 use App\Models\LearnerCreditLot;
 use App\Models\Student;
 use App\Models\User;
+use App\Support\GiftVouchers;
 use Illuminate\Support\Facades\DB;
 
 class AddManualCreditAction
@@ -23,7 +24,8 @@ class AddManualCreditAction
     /**
      * Add credit to a learner's balance by hand (GV-31, owner only — checked
      * by the `add-learner-credit` gate before this runs). It stacks with any
-     * existing balance, never expires and spends like voucher credit.
+     * existing balance, expires 12 months after it is added and spends like
+     * voucher credit.
      */
     public function __invoke(Student $student, int $amountPence, string $reason, User $owner): LearnerCreditAccount
     {
@@ -37,6 +39,7 @@ class AddManualCreditAction
                 'remaining_pence' => $amountPence,
                 'created_by_user_id' => $owner->id,
                 'reason' => $reason,
+                'expires_at' => GiftVouchers::expiryFrom(now()),
             ]);
 
             $account->update(['available_pence' => $account->available_pence + $amountPence]);

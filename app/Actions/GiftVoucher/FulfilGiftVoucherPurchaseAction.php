@@ -97,6 +97,8 @@ class FulfilGiftVoucherPurchaseAction
             'paid_at' => now(),
         ]);
 
+        $purchasedAt = now();
+
         $voucher = GiftVoucher::create([
             'gift_voucher_purchase_id' => $purchase->id,
             'code' => $this->uniqueCode(),
@@ -105,7 +107,8 @@ class FulfilGiftVoucherPurchaseAction
             'status' => GiftVoucherStatus::Unclaimed,
             'stripe_checkout_session_id' => $session->id,
             'stripe_payment_intent_id' => $paymentIntentId,
-            'purchased_at' => now(),
+            'purchased_at' => $purchasedAt,
+            'expires_at' => GiftVouchers::expiryFrom($purchasedAt),
         ]);
 
         ($this->recordEvent)(
