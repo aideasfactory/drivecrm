@@ -8,6 +8,7 @@ use App\Actions\Calendar\MoveLessonAndFutureSiblingsAction;
 use App\Actions\Instructor\CountInstructorPupilsByStatusAction;
 use App\Actions\Instructor\GetInstructorListAction;
 use App\Actions\Instructor\GetLowAvailabilitySettingsAction;
+use App\Actions\Instructor\UpdateInstructorAvailabilityStatusAction;
 use App\Actions\Shared\AdminResetPasswordAction;
 use App\Actions\Shared\Contact\CreateContactAction;
 use App\Actions\Shared\Contact\DeleteContactAction;
@@ -15,6 +16,8 @@ use App\Actions\Shared\Contact\SetPrimaryContactAction;
 use App\Actions\Shared\Contact\UpdateContactAction;
 use App\Actions\Shared\LogActivityAction;
 use App\Enums\BusinessType;
+use App\Enums\InstructorAvailabilityStatus;
+use App\Enums\InstructorFullReason;
 use App\Enums\InstructorStatus;
 use App\Enums\LessonCancellationReason;
 use App\Enums\OrderSource;
@@ -40,6 +43,7 @@ use App\Http\Requests\StoreLocationRequest;
 use App\Http\Requests\StorePackageRequest;
 use App\Http\Requests\StoreSlotOfferRequest;
 use App\Http\Requests\UpdateCalendarItemRequest;
+use App\Http\Requests\UpdateInstructorAvailabilityStatusRequest;
 use App\Http\Requests\UpdateInstructorPriceUpliftRequest;
 use App\Http\Requests\UpdateInstructorRequest;
 use App\Http\Requests\UpdateTravelTimeRequest;
@@ -110,13 +114,15 @@ class InstructorController extends Controller
 
         return response()->streamDownload(function () use ($instructors): void {
             $handle = fopen('php://output', 'w');
-            fputcsv($handle, ['Name', 'Email', 'Mobile', 'Onboarding email sent', 'Signed up', 'Stripe connected', 'Availability added', 'Slots added', 'Low availability']);
+            fputcsv($handle, ['Name', 'Email', 'Mobile', 'Availability Status', 'Full Reason', 'Onboarding email sent', 'Signed up', 'Stripe connected', 'Availability added', 'Slots added', 'Low availability']);
 
             foreach ($instructors as $instructor) {
                 fputcsv($handle, [
                     $instructor['name'],
                     $instructor['email'],
                     $instructor['phone'] ?? '',
+                    $instructor['availability_status'] === InstructorAvailabilityStatus::Full->value ? 'Full' : 'Available',
+                    $instructor['availability_status_reason_label'] ?? '',
                     $instructor['onboarding_email_sent'] ? 'Y' : 'N',
                     $instructor['signed_up'] ? 'Y' : 'N',
                     $instructor['stripe_connected'] ? 'Y' : 'N',
@@ -144,6 +150,7 @@ class InstructorController extends Controller
             'status' => InstructorStatus::options(),
             'pdi_status' => PdiStatus::options(),
             'transmission_type' => TransmissionType::options(),
+            'availability_full_reasons' => InstructorFullReason::options(),
         ];
     }
 
@@ -283,6 +290,11 @@ class InstructorController extends Controller
                 'rating' => $instructor->rating,
                 'transmission_type' => $instructor->transmission_type,
                 'status' => $instructor->status,
+                'availability_status' => ($instructor->availability_status ?? InstructorAvailabilityStatus::Available)->value,
+                'availability_status_reason' => $instructor->availability_status_reason?->value,
+                'availability_status_reason_label' => $instructor->availabilityReasonLabel(),
+                'availability_status_notes' => $instructor->availability_status_notes,
+                'availability_status_changed_at' => $instructor->availability_status_changed_at?->toIso8601String(),
                 'pdi_status' => $instructor->pdi_status,
                 'avatar' => $instructor->avatar,
                 'stats' => $stats,
@@ -366,6 +378,46 @@ class InstructorController extends Controller
         });
 
         return redirect()->back();
+    }
+
+    /**
+     * Toggle an instructor between Available and Full (owner or the instructor themselves).
+     */
+    public function updateAvailabilityStatus(
+        UpdateInstructorAvailabilityStatusRequest $request,
+        Instructor $instructor,
+        UpdateInstructorAvailabilityStatusAction $action,
+    ): JsonResponse|RedirectResponse {
+        $validated = $request->validated();
+        $newStatus = InstructorAvailabilityStatus::from($validated['availability_status']);
+        $reason = isset($validated['reason']) && $validated['reason'] !== ''
+            ? InstructorFullReason::from($validated['reason'])
+            : null;
+
+        $updated = $action(
+            instructor: $instructor,
+            newStatus: $newStatus,
+            actor: $request->user(),
+            reason: $reason,
+            notes: $validated['notes'] ?? null,
+        );
+
+        $message = $newStatus === InstructorAvailabilityStatus::Full
+            ? 'Instructor marked as Full (temporarily deactivated for new learners).'
+            : 'Instructor marked as Available for new learners.';
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => $message,
+                'availability_status' => ($updated->availability_status ?? InstructorAvailabilityStatus::Available)->value,
+                'availability_status_reason' => $updated->availability_status_reason?->value,
+                'availability_status_reason_label' => $updated->availabilityReasonLabel(),
+                'availability_status_notes' => $updated->availability_status_notes,
+                'availability_status_changed_at' => $updated->availability_status_changed_at?->toIso8601String(),
+            ]);
+        }
+
+        return redirect()->back()->with('success', $message);
     }
 
     /**

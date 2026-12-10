@@ -78,6 +78,7 @@ Route::prefix('v1')->group(function (): void {
             Route::post('stripe/onboarding', [InstructorStripeController::class, 'startOnboarding']);
             Route::get('stripe/status', [InstructorStripeController::class, 'status']);
             Route::put('profile', [InstructorProfileController::class, 'update']);
+            Route::put('availability-status', [InstructorProfileController::class, 'updateAvailabilityStatus']);
             Route::post('profile/picture', [InstructorProfileController::class, 'updateProfilePicture']);
             Route::delete('profile/picture', [InstructorProfileController::class, 'deleteProfilePicture']);
             Route::get('students', [InstructorStudentController::class, 'index']);

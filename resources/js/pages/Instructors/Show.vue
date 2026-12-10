@@ -4,7 +4,7 @@ import axios from 'axios'
 import { Head, router } from '@inertiajs/vue3'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
-import { CreditCard, Loader2, MailWarning, SkipForward, Trash2, Undo2 } from 'lucide-vue-next'
+import { CreditCard, Loader2, MailWarning, PauseCircle, SkipForward, Trash2, Undo2 } from 'lucide-vue-next'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { useRole } from '@/composables/useRole'
 import AppLayout from '@/layouts/AppLayout.vue'
@@ -224,6 +224,19 @@ const isActiveTab = (tabKey: TabType) => {
     return activeTab.value === tabKey
 }
 
+const isMarkedFull = computed(() => props.instructor.availability_status === 'full')
+const fullSinceLabel = computed(() =>
+    props.instructor.availability_status_changed_at
+        ? new Date(props.instructor.availability_status_changed_at).toLocaleString('en-GB', {
+              day: 'numeric',
+              month: 'short',
+              year: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+          })
+        : null,
+)
+
 const breadcrumbs = [
     { title: 'Instructors', href: '/instructors' },
     { title: props.instructor.name },
@@ -238,8 +251,38 @@ const breadcrumbs = [
             <!-- Instructor Header -->
             <InstructorHeader
                 :instructor="instructor"
+                :full-reason-options="formOptions.availability_full_reasons"
                 @edit="isEditSheetOpen = true"
             />
+
+            <!-- Temporarily deactivated (Full) banner -->
+            <div
+                v-if="isMarkedFull"
+                class="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 p-4 text-amber-950"
+            >
+                <div class="flex items-start gap-3">
+                    <PauseCircle class="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+                    <div class="text-sm">
+                        <p class="font-semibold">
+                            Temporarily deactivated — Marked as Full
+                            <span v-if="instructor.availability_status_reason_label">
+                                ({{ instructor.availability_status_reason_label }})
+                            </span>
+                        </p>
+                        <p class="text-amber-900">
+                            Not accepting new learners from DRIVE. Excluded from new learner searches,
+                            allocations, and operational availability reports. Existing learners, open slots,
+                            and bookings continue as normal.
+                        </p>
+                        <p v-if="instructor.availability_status_notes" class="mt-1 text-amber-900">
+                            <strong>Notes:</strong> {{ instructor.availability_status_notes }}
+                        </p>
+                        <p v-if="fullSinceLabel" class="mt-1 text-xs text-amber-800">
+                            Marked as Full on {{ fullSinceLabel }}
+                        </p>
+                    </div>
+                </div>
+            </div>
 
             <!-- Scheduled deletion banner -->
             <Alert v-if="pendingDeletion" variant="destructive">

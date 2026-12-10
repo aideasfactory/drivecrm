@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Actions\Instructor\UpdateInstructorAvailabilityStatusAction;
+use App\Enums\InstructorAvailabilityStatus;
+use App\Enums\InstructorFullReason;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\V1\UpdateInstructorAvailabilityStatusRequest;
 use App\Http\Requests\Api\V1\UpdateInstructorProfilePictureRequest;
 use App\Http\Requests\Api\V1\UpdateInstructorProfileRequest;
 use App\Http\Resources\V1\InstructorProfileResource;
@@ -58,6 +62,34 @@ class InstructorProfileController extends Controller
         Gate::authorize('update', $instructor);
 
         $instructor = $this->instructorService->deleteProfilePicture($instructor);
+
+        return new InstructorProfileResource($instructor);
+    }
+
+    /**
+     * Toggle the authenticated instructor between Available and Full.
+     */
+    public function updateAvailabilityStatus(
+        UpdateInstructorAvailabilityStatusRequest $request,
+        UpdateInstructorAvailabilityStatusAction $action,
+    ): InstructorProfileResource {
+        $instructor = $request->user()->instructor;
+
+        Gate::authorize('update', $instructor);
+
+        $validated = $request->validated();
+        $newStatus = InstructorAvailabilityStatus::from($validated['availability_status']);
+        $reason = isset($validated['reason']) && $validated['reason'] !== ''
+            ? InstructorFullReason::from($validated['reason'])
+            : null;
+
+        $instructor = $action(
+            instructor: $instructor,
+            newStatus: $newStatus,
+            actor: $request->user(),
+            reason: $reason,
+            notes: $validated['notes'] ?? null,
+        );
 
         return new InstructorProfileResource($instructor);
     }
