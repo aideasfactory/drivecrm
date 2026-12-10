@@ -1014,8 +1014,10 @@ class StripeService
                     'student_id' => $lesson->order->student_id,
                     'student_name' => $student->name,
                     'student_email' => $student->email,
-                    'instructor_id' => $lesson->order->instructor_id,
-                    'instructor_name' => $lesson->order->instructor?->user?->name,
+                    // The lesson's instructor, not the order's: a transfer moves
+                    // the lessons to the new instructor but leaves the order as it was.
+                    'instructor_id' => $lesson->instructor_id ?? $lesson->order->instructor_id,
+                    'instructor_name' => ($lesson->instructor ?? $lesson->order->instructor)?->user?->name,
                     'environment' => config('app.env'),
                 ],
             ]);
