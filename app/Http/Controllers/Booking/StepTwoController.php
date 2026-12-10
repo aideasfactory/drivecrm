@@ -99,6 +99,7 @@ class StepTwoController extends Controller
 
         return Instructor::query()
             ->active()
+            ->availableForNewLearners()
             ->where('id', $instructorId)
             ->whereHas('locations', function ($query) use ($sector) {
                 $query->where('postcode_sector', $sector);

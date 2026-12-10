@@ -39,6 +39,7 @@ type StripeFilter = '' | 'connected' | 'not_connected'
 type AvailabilityFilter = '' | 'added' | 'not_added'
 type LowAvailabilityFilter = '' | 'low' | 'not_low'
 type NeedsLeadsFilter = '' | 'yes' | 'no'
+type AvailabilityStatusFilter = '' | 'available' | 'full'
 type SlotsSort = '' | 'asc' | 'desc'
 type AvailabilitySort = '' | 'asc' | 'desc'
 
@@ -50,6 +51,7 @@ interface Filters {
     availability: AvailabilityFilter
     low_availability: LowAvailabilityFilter
     needs_leads: NeedsLeadsFilter
+    availability_status: AvailabilityStatusFilter
 }
 
 // Filters live in the page address so a chase list can be bookmarked or shared.
@@ -67,6 +69,7 @@ const stripeFilter = ref<StripeFilter>(fromQuery('stripe', ['connected', 'not_co
 const availabilityFilter = ref<AvailabilityFilter>(fromQuery('availability', ['added', 'not_added']))
 const lowAvailabilityFilter = ref<LowAvailabilityFilter>(fromQuery('low_availability', ['low', 'not_low']))
 const needsLeadsFilter = ref<NeedsLeadsFilter>(fromQuery('needs_leads', ['yes', 'no']))
+const availabilityStatusFilter = ref<AvailabilityStatusFilter>(fromQuery('availability_status', ['available', 'full']))
 const slotsSort = ref<SlotsSort>(fromQuery('sort_slots', ['asc', 'desc']))
 const availabilitySort = ref<AvailabilitySort>(fromQuery('sort_availability', ['asc', 'desc']))
 
@@ -100,6 +103,7 @@ const currentFilters = computed<Filters>(() => ({
     availability: availabilityFilter.value,
     low_availability: lowAvailabilityFilter.value,
     needs_leads: needsLeadsFilter.value,
+    availability_status: availabilityStatusFilter.value,
 }))
 
 // Mirrors GetInstructorListAction::applyFilters so the CSV export matches the list on screen.
@@ -117,7 +121,8 @@ const matches = (instructor: Instructor, filters: Filters) => {
         matchesFilter(instructor.stripe_connected, filters.stripe, 'connected') &&
         matchesFilter(instructor.availability_added, filters.availability, 'added') &&
         matchesFilter(instructor.low_availability, filters.low_availability, 'low') &&
-        matchesFilter(instructor.needs_leads, filters.needs_leads, 'yes')
+        matchesFilter(instructor.needs_leads, filters.needs_leads, 'yes') &&
+        (filters.availability_status === '' || instructor.availability_status === filters.availability_status)
     )
 }
 
@@ -193,6 +198,7 @@ const clearFilters = () => {
     availabilityFilter.value = ''
     lowAvailabilityFilter.value = ''
     needsLeadsFilter.value = ''
+    availabilityStatusFilter.value = ''
 }
 
 const filterQuery = computed(() => {
@@ -386,6 +392,15 @@ const breadcrumbs = [{ title: 'Instructors' }]
                         <option value="yes">Needs leads: Yes ({{ optionCount('needs_leads', 'yes') }})</option>
                         <option value="no">Needs leads: No ({{ optionCount('needs_leads', 'no') }})</option>
                     </select>
+                    <select
+                        v-model="availabilityStatusFilter"
+                        aria-label="Filter by Full / Available status"
+                        :class="filterSelectClass"
+                    >
+                        <option value="">Capacity: All ({{ optionCount('availability_status', '') }})</option>
+                        <option value="available">Capacity: Available ({{ optionCount('availability_status', 'available') }})</option>
+                        <option value="full">Capacity: Full ({{ optionCount('availability_status', 'full') }})</option>
+                    </select>
                     <Button v-if="hasActiveFilters" variant="ghost" size="sm" @click="clearFilters">
                         <X class="mr-2 h-4 w-4" />
                         Clear filters
@@ -452,8 +467,16 @@ const breadcrumbs = [{ title: 'Instructors' }]
                                             </AvatarFallback>
                                         </Avatar>
                                         <div>
-                                            <div class="flex items-center gap-2 font-semibold">
+                                            <div class="flex flex-wrap items-center gap-2 font-semibold">
                                                 {{ instructor.name }}
+                                                <Badge
+                                                    v-if="instructor.availability_status === 'full'"
+                                                    variant="outline"
+                                                    class="border-amber-500 bg-amber-50 text-amber-900"
+                                                    :title="instructor.availability_status_notes || undefined"
+                                                >
+                                                    Temporarily deactivated (Full){{ instructor.availability_status_reason_label ? ` · ${instructor.availability_status_reason_label}` : '' }}
+                                                </Badge>
                                                 <Badge v-if="instructor.pending_deletion_on" variant="destructive">
                                                     Deleting {{ formatShortDate(instructor.pending_deletion_on) }}
                                                 </Badge>

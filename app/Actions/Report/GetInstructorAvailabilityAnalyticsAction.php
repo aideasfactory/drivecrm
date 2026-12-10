@@ -46,6 +46,7 @@ class GetInstructorAvailabilityAnalyticsAction
     {
         $instructors = Instructor::query()
             ->active()
+            ->availableForNewLearners()
             ->with('user')
             ->get();
 

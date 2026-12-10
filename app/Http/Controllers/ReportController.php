@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\InstructorAvailabilityStatus;
 use App\Models\Lesson;
 use App\Services\ReportService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -401,6 +403,155 @@ class ReportController extends Controller
     }
 
     /**
+     * Display the Instructor Status Change Report (Full / Available history).
+     */
+    public function instructorStatusChanges(Request $request): Response
+    {
+        $filters = $this->instructorStatusChangeFilters($request);
+
+        return Inertia::render('Reports/InstructorStatusChanges', [
+            'report' => $this->reportService->getInstructorStatusChanges(
+                $filters['date_from'],
+                $filters['date_to'],
+                $filters['instructor_id'],
+                $filters['status'],
+            ),
+            'filters' => $filters,
+        ]);
+    }
+
+    /**
+     * Download the Instructor Status Change Report as a CSV file.
+     */
+    public function exportInstructorStatusChanges(Request $request): StreamedResponse
+    {
+        $filters = $this->instructorStatusChangeFilters($request);
+        $report = $this->reportService->getInstructorStatusChanges(
+            $filters['date_from'],
+            $filters['date_to'],
+            $filters['instructor_id'],
+            $filters['status'],
+        );
+
+        return response()->streamDownload(function () use ($report): void {
+            $handle = fopen('php://output', 'w');
+            fputcsv($handle, [
+                'Instructor ID',
+                'Instructor Name',
+                'Postcode / Operating Area',
+                'Previous Status',
+                'New Status',
+                'Reason',
+                'Notes',
+                'Date & Time of Change',
+                'Length of Time Marked Full',
+                'Changed By',
+            ]);
+
+            foreach ($report['rows'] as $row) {
+                fputcsv($handle, [
+                    $row['instructor_id'],
+                    $row['instructor_name'],
+                    $row['operating_area'],
+                    $row['previous_status_label'],
+                    $row['new_status_label'],
+                    $row['reason_label'] ?? '',
+                    $row['notes'] ?? '',
+                    CarbonImmutable::parse($row['changed_at'])->timezone('Europe/London')->format('Y-m-d H:i'),
+                    $row['duration_full_label'] ?? '',
+                    $row['changed_by_name'] ?? '',
+                ]);
+            }
+
+            fclose($handle);
+        }, 'instructor-status-changes-'.CarbonImmutable::now()->format('Y-m-d').'.csv', [
+            'Content-Type' => 'text/csv',
+        ]);
+    }
+
+    /**
+     * Display the Full vs Available Instructor Report.
+     */
+    public function instructorAvailabilityStatus(Request $request): Response
+    {
+        $status = $this->instructorAvailabilityStatusFilter($request);
+
+        return Inertia::render('Reports/InstructorAvailabilityStatus', [
+            'report' => $this->reportService->getFullVsAvailableInstructors($status),
+            'filters' => ['status' => $status],
+        ]);
+    }
+
+    /**
+     * Download the Full vs Available Instructor Report as a CSV file.
+     */
+    public function exportInstructorAvailabilityStatus(Request $request): StreamedResponse
+    {
+        $status = $this->instructorAvailabilityStatusFilter($request);
+        $report = $this->reportService->getFullVsAvailableInstructors($status);
+
+        return response()->streamDownload(function () use ($report): void {
+            $handle = fopen('php://output', 'w');
+            fputcsv($handle, [
+                'Instructor ID',
+                'Instructor Name',
+                'Postcode / Operating Area',
+                'Current Status',
+                'Reason',
+                'Notes',
+                'Most Recent Status Change',
+            ]);
+
+            foreach ($report['rows'] as $row) {
+                fputcsv($handle, [
+                    $row['instructor_id'],
+                    $row['instructor_name'],
+                    $row['operating_area'],
+                    $row['availability_status_label'],
+                    $row['reason_label'] ?? '',
+                    $row['notes'] ?? '',
+                    $row['last_changed_at']
+                        ? CarbonImmutable::parse($row['last_changed_at'])->timezone('Europe/London')->format('Y-m-d H:i')
+                        : '',
+                ]);
+            }
+
+            fclose($handle);
+        }, 'instructor-full-vs-available-'.CarbonImmutable::now()->format('Y-m-d').'.csv', [
+            'Content-Type' => 'text/csv',
+        ]);
+    }
+
+    /**
+     * @return array{date_from: ?string, date_to: ?string, instructor_id: ?int, status: ?string}
+     */
+    protected function instructorStatusChangeFilters(Request $request): array
+    {
+        $validated = $request->validate([
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d'],
+            'instructor_id' => ['nullable', 'integer'],
+            'status' => ['nullable', 'string', Rule::in(InstructorAvailabilityStatus::values())],
+        ]);
+
+        return [
+            'date_from' => $validated['date_from'] ?? null,
+            'date_to' => $validated['date_to'] ?? null,
+            'instructor_id' => isset($validated['instructor_id']) ? (int) $validated['instructor_id'] : null,
+            'status' => $validated['status'] ?? null,
+        ];
+    }
+
+    protected function instructorAvailabilityStatusFilter(Request $request): ?string
+    {
+        $validated = $request->validate([
+            'status' => ['nullable', 'string', Rule::in(InstructorAvailabilityStatus::values())],
+        ]);
+
+        return $validated['status'] ?? null;
+    }
+
+    /**
      * The discount codes report's optional code filter.
      */
     protected function discountCodeFilter(Request $request): ?string
@@ -433,6 +584,20 @@ class ReportController extends Controller
                 'description' => 'Active, Stripe-connected instructors with too few diary slots added in an upcoming week — chase them to add availability.',
                 'icon' => 'CalendarX',
                 'route' => route('reports.low-availability'),
+            ],
+            [
+                'key' => 'instructor-availability-status',
+                'title' => 'Full vs Available Instructors',
+                'description' => 'Current capacity breakdown of instructors marked Available vs Full, with reasons and last change time.',
+                'icon' => 'Users',
+                'route' => route('reports.instructor-availability-status'),
+            ],
+            [
+                'key' => 'instructor-status-changes',
+                'title' => 'Instructor Status Changes',
+                'description' => 'Full audit history of changes between Available and Full, including reasons and length of time marked Full.',
+                'icon' => 'History',
+                'route' => route('reports.instructor-status-changes'),
             ],
             [
                 'key' => 'invoice-due',

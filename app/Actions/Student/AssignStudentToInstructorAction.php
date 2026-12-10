@@ -25,6 +25,10 @@ class AssignStudentToInstructorAction
             throw new RuntimeException('Student already has an instructor — use the transfer flow to re-assign.');
         }
 
+        if ($instructor->isMarkedFull()) {
+            throw new RuntimeException('Selected instructor is currently marked as Full and not accepting new learners.');
+        }
+
         $instructor->loadMissing('user');
 
         $student->update(['instructor_id' => $instructor->id]);

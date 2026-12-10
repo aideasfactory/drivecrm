@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions\Instructor;
 
+use App\Enums\InstructorAvailabilityStatus;
 use App\Enums\InstructorStatus;
 use App\Models\Instructor;
 use Carbon\Carbon;
@@ -140,6 +141,7 @@ class GetInstructorListAction
                     'available_slots_by_week' => $slotsByWeek,
                     'total_available_slots' => array_sum($slotsByWeek),
                     'low_availability' => $isActive
+                        && ! $instructor->isMarkedFull()
                         && $stripeConnected
                         && min($slotsByWeek) < $lowAvailability['min_slots_per_week'],
                     'open_slots_4_weeks' => $availability['open_slots'],
@@ -148,6 +150,11 @@ class GetInstructorListAction
                     'open_slots_2_weeks' => $availability['open_slots_next_2_weeks'],
                     'availability_rate' => $availability['availability_rate'],
                     'needs_leads' => $isActive && $availability['needs_leads'],
+                    'availability_status' => ($instructor->availability_status ?? InstructorAvailabilityStatus::Available)->value,
+                    'availability_status_reason' => $instructor->availability_status_reason?->value,
+                    'availability_status_reason_label' => $instructor->availabilityReasonLabel(),
+                    'availability_status_notes' => $instructor->availability_status_notes,
+                    'availability_status_changed_at' => $instructor->availability_status_changed_at?->toIso8601String(),
                     'pupils_count' => (int) $instructor->students_count,
                     'last_sync' => $instructor->updated_at->diffForHumans(),
                     'pending_deletion_on' => $instructor->user->accountDeletionRequests->first()?->scheduled_for?->toDateString(),
@@ -185,6 +192,11 @@ class GetInstructorListAction
             if ($expected !== null) {
                 $rows = $rows->filter(fn (array $row): bool => $row[$field] === $expected);
             }
+        }
+
+        $availabilityStatus = $filters['availability_status'] ?? null;
+        if (in_array($availabilityStatus, InstructorAvailabilityStatus::values(), true)) {
+            $rows = $rows->filter(fn (array $row): bool => $row['availability_status'] === $availabilityStatus);
         }
 
         return $rows;

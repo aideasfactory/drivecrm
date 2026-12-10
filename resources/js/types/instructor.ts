@@ -19,6 +19,11 @@ export interface Instructor {
   open_slots_2_weeks: number
   availability_rate: number
   needs_leads: boolean
+  availability_status: 'available' | 'full'
+  availability_status_reason: string | null
+  availability_status_reason_label: string | null
+  availability_status_notes: string | null
+  availability_status_changed_at: string | null
   pupils_count: number
   last_sync: string
   pending_deletion_on: string | null
@@ -40,6 +45,11 @@ export interface InstructorDetail {
   rating: number | null
   transmission_type: 'manual' | 'automatic' | 'both'
   status: string
+  availability_status?: 'available' | 'full'
+  availability_status_reason?: string | null
+  availability_status_reason_label?: string | null
+  availability_status_notes?: string | null
+  availability_status_changed_at?: string | null
   pdi_status: string | null
   address: string | null
   avatar: string | null
@@ -111,6 +121,7 @@ export interface InstructorFormOptions {
   status: FormOption[]
   pdi_status: FormOption[]
   transmission_type: FormOption[]
+  availability_full_reasons?: FormOption[]
 }
 
 export interface Location {

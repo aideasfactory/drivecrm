@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests;
 
 use App\Actions\Instructor\GetInstructorListAction;
+use App\Enums\InstructorAvailabilityStatus;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -56,6 +57,7 @@ class ExportInstructorsRequest extends FormRequest
                 GetInstructorListAction::NEEDS_LEADS,
                 GetInstructorListAction::DOES_NOT_NEED_LEADS,
             ])],
+            'availability_status' => ['nullable', Rule::in(InstructorAvailabilityStatus::values())],
         ];
     }
 
@@ -74,6 +76,7 @@ class ExportInstructorsRequest extends FormRequest
             'availability.in' => 'The availability filter must be added or not_added.',
             'low_availability.in' => 'The low availability filter must be low or not_low.',
             'needs_leads.in' => 'The needs leads filter must be yes or no.',
+            'availability_status.in' => 'The availability status filter must be available or full.',
         ];
     }
 }

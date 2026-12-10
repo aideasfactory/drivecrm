@@ -79,6 +79,13 @@ class StudentTransferRequest extends FormRequest
                     'Selected instructor has not completed Stripe onboarding and cannot receive payouts.',
                 );
             }
+
+            if ($destination->isMarkedFull()) {
+                $validator->errors()->add(
+                    'destination_instructor_id',
+                    'Selected instructor is currently marked as Full and not accepting new learners.',
+                );
+            }
         });
     }
 }
