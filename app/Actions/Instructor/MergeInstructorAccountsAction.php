@@ -657,6 +657,7 @@ class MergeInstructorAccountsAction
         $from->forceFill([
             'status' => InstructorStatus::Archived->value,
             'pin' => null,
+            'calendar_feed_token' => null,
             'merged_into_instructor_id' => $into->id,
             'merged_by_user_id' => $mergedBy?->id,
             'merged_at' => now(),

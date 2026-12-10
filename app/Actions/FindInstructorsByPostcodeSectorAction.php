@@ -30,6 +30,7 @@ class FindInstructorsByPostcodeSectorAction
         // no Stripe account with payouts enabled means not selectable by students.
         $instructors = Instructor::query()
             ->active()
+            ->availableForNewLearners()
             ->where('payouts_enabled', true)
             ->whereNotNull('stripe_account_id')
             ->when($excludedIds !== [], function ($query) use ($excludedIds) {

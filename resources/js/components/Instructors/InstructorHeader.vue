@@ -4,7 +4,7 @@ import axios from 'axios'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Mail, Phone, MapPin, Edit, CreditCard, Loader2, CheckCircle, LogOut, ShieldCheck, Copy, Send, RotateCcw } from 'lucide-vue-next'
+import { Mail, Phone, MapPin, Edit, CreditCard, Loader2, CheckCircle, LogOut, ShieldCheck, Copy, Send, RotateCcw, PauseCircle, PlayCircle } from 'lucide-vue-next'
 import { router, usePage } from '@inertiajs/vue3'
 import { toast } from '@/components/ui/toast'
 import {
@@ -15,14 +15,17 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog'
-import type { InstructorDetail } from '@/types/instructor'
-import { stripeStatus, startStripeOnboarding, refreshStripeOnboarding, resetStripe } from '@/actions/App/Http/Controllers/InstructorController'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import type { FormOption, InstructorDetail } from '@/types/instructor'
+import { stripeStatus, startStripeOnboarding, refreshStripeOnboarding, resetStripe, updateAvailabilityStatus } from '@/actions/App/Http/Controllers/InstructorController'
 import { logout } from '@/routes'
 import { useRole } from '@/composables/useRole'
 import { useStripeSetupLink } from '@/composables/useStripeSetupLink'
 
 interface Props {
     instructor: InstructorDetail
+    fullReasonOptions?: FormOption[]
 }
 
 interface Emits {
@@ -43,6 +46,76 @@ const { isOwner, isInstructor } = useRole()
 const { sendingSetupLink, sendSetupLink } = useStripeSetupLink(() => props.instructor.id)
 const isResetStripeDialogOpen = ref(false)
 const resettingStripe = ref(false)
+
+const defaultFullReasonOptions: FormOption[] = [
+    { value: 'full', label: 'Full' },
+    { value: 'on_a_break', label: 'On a break' },
+    { value: 'on_holiday', label: 'On holiday' },
+    { value: 'other', label: 'Other' },
+]
+
+const reasonOptions = computed<FormOption[]>(() =>
+    props.fullReasonOptions && props.fullReasonOptions.length > 0
+        ? props.fullReasonOptions
+        : defaultFullReasonOptions,
+)
+
+const isMarkedFull = computed(() => props.instructor.availability_status === 'full')
+const isMarkFullDialogOpen = ref(false)
+const selectedFullReason = ref<string>(props.instructor.availability_status_reason || 'full')
+const fullNotes = ref<string>(props.instructor.availability_status_notes || '')
+const updatingAvailabilityStatus = ref(false)
+
+const openMarkFullDialog = () => {
+    selectedFullReason.value = props.instructor.availability_status_reason || 'full'
+    fullNotes.value = props.instructor.availability_status_notes || ''
+    isMarkFullDialogOpen.value = true
+}
+
+const submitMarkFull = async () => {
+    if (updatingAvailabilityStatus.value) {
+        return
+    }
+
+    updatingAvailabilityStatus.value = true
+
+    try {
+        const { data } = await axios.put(updateAvailabilityStatus.url(props.instructor.id), {
+            availability_status: 'full',
+            reason: selectedFullReason.value,
+            notes: fullNotes.value.trim() || null,
+        })
+        isMarkFullDialogOpen.value = false
+        toast({ title: data?.message ?? 'Instructor marked as Full.' })
+        router.reload({ preserveScroll: true })
+    } catch (error: any) {
+        const message = error?.response?.data?.message ?? 'Failed to update availability status.'
+        toast({ title: message, variant: 'destructive' })
+    } finally {
+        updatingAvailabilityStatus.value = false
+    }
+}
+
+const markAsAvailable = async () => {
+    if (updatingAvailabilityStatus.value) {
+        return
+    }
+
+    updatingAvailabilityStatus.value = true
+
+    try {
+        const { data } = await axios.put(updateAvailabilityStatus.url(props.instructor.id), {
+            availability_status: 'available',
+        })
+        toast({ title: data?.message ?? 'Instructor marked as Available.' })
+        router.reload({ preserveScroll: true })
+    } catch (error: any) {
+        const message = error?.response?.data?.message ?? 'Failed to update availability status.'
+        toast({ title: message, variant: 'destructive' })
+    } finally {
+        updatingAvailabilityStatus.value = false
+    }
+}
 
 const page = usePage()
 const showMtdButton = computed<boolean>(
@@ -188,7 +261,16 @@ onMounted(() => {
 
                 <!-- Instructor Info -->
                 <div class="flex flex-col gap-3">
-                    <h2 class="text-3xl font-bold">{{ instructor.name }}</h2>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <h2 class="text-3xl font-bold">{{ instructor.name }}</h2>
+                        <Badge
+                            v-if="isMarkedFull"
+                            variant="outline"
+                            class="border-amber-500 bg-amber-50 text-amber-900"
+                        >
+                            Temporarily deactivated (Full){{ instructor.availability_status_reason_label ? ` · ${instructor.availability_status_reason_label}` : '' }}
+                        </Badge>
+                    </div>
 
                     <!-- Contact Info Row -->
                     <div class="flex flex-wrap items-center gap-4 text-sm">
@@ -256,6 +338,29 @@ onMounted(() => {
 
             <!-- Action Buttons -->
             <div class="flex flex-wrap items-center justify-end gap-2">
+                <!-- Full / Available Toggle (owners and instructors) -->
+                <Button
+                    v-if="isMarkedFull"
+                    variant="outline"
+                    class="border-green-600 text-green-700 hover:bg-green-50 hover:text-green-700 cursor-pointer"
+                    :disabled="updatingAvailabilityStatus"
+                    @click="markAsAvailable"
+                >
+                    <Loader2 v-if="updatingAvailabilityStatus" class="mr-2 h-4 w-4 animate-spin" />
+                    <PlayCircle v-else class="mr-2 h-4 w-4" />
+                    Mark as Available
+                </Button>
+                <Button
+                    v-else
+                    variant="outline"
+                    class="border-amber-500 text-amber-800 hover:bg-amber-50 hover:text-amber-900 cursor-pointer"
+                    :disabled="updatingAvailabilityStatus"
+                    @click="openMarkFullDialog"
+                >
+                    <PauseCircle class="mr-2 h-4 w-4" />
+                    Mark as Full
+                </Button>
+
                 <!-- Stripe Connection Status & Button -->
                 <div v-if="!checkingStatus" class="flex items-center gap-2">
                     <!-- Fully Connected — visual label only -->
@@ -371,6 +476,64 @@ onMounted(() => {
                         <Loader2 v-if="resettingStripe" class="mr-2 h-4 w-4 animate-spin" />
                         <RotateCcw v-else class="mr-2 h-4 w-4" />
                         Reset Stripe
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+
+        <Dialog v-model:open="isMarkFullDialogOpen">
+            <DialogContent>
+                <DialogHeader>
+                    <DialogTitle>Mark {{ instructor.name }} as Full?</DialogTitle>
+                    <DialogDescription>
+                        They will be temporarily deactivated from new learner searches, allocations,
+                        and availability reports. Existing learners, open slots, bookings, and
+                        payments will not be affected.
+                    </DialogDescription>
+                </DialogHeader>
+                <div class="flex flex-col gap-4 py-2">
+                    <div class="flex flex-col gap-1.5">
+                        <Label for="full-reason">Reason</Label>
+                        <select
+                            id="full-reason"
+                            v-model="selectedFullReason"
+                            class="h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                        >
+                            <option
+                                v-for="option in reasonOptions"
+                                :key="option.value"
+                                :value="option.value"
+                            >
+                                {{ option.label }}
+                            </option>
+                        </select>
+                    </div>
+                    <div class="flex flex-col gap-1.5">
+                        <Label for="full-notes">Notes (optional)</Label>
+                        <Textarea
+                            id="full-notes"
+                            v-model="fullNotes"
+                            rows="3"
+                            maxlength="500"
+                            placeholder="Add optional context (e.g. return date or reason details)..."
+                        />
+                    </div>
+                </div>
+                <DialogFooter>
+                    <Button
+                        variant="outline"
+                        :disabled="updatingAvailabilityStatus"
+                        @click="isMarkFullDialogOpen = false"
+                    >
+                        Cancel
+                    </Button>
+                    <Button
+                        :disabled="updatingAvailabilityStatus"
+                        @click="submitMarkFull"
+                    >
+                        <Loader2 v-if="updatingAvailabilityStatus" class="mr-2 h-4 w-4 animate-spin" />
+                        <PauseCircle v-else class="mr-2 h-4 w-4" />
+                        Mark as Full
                     </Button>
                 </DialogFooter>
             </DialogContent>

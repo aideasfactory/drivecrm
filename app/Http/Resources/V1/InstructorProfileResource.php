@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources\V1;
 
+use App\Enums\InstructorAvailabilityStatus;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -16,11 +17,18 @@ class InstructorProfileResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $availabilityStatus = $this->availability_status ?? InstructorAvailabilityStatus::Available;
+
         return [
             'id' => $this->id,
             'bio' => $this->bio,
             'transmission_type' => $this->transmission_type,
             'status' => $this->status,
+            'availability_status' => $availabilityStatus->value,
+            'availability_status_reason' => $this->availability_status_reason?->value,
+            'availability_status_reason_label' => $this->availabilityReasonLabel(),
+            'availability_status_notes' => $this->availability_status_notes,
+            'availability_status_changed_at' => $this->availability_status_changed_at?->toIso8601String(),
             'phone' => $this->phone,
             'address' => $this->address,
             'postcode' => $this->postcode,

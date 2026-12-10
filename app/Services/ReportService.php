@@ -9,8 +9,10 @@ use App\Actions\Report\GetBankedLessonsReportAction;
 use App\Actions\Report\GetCancelledLessonsAction;
 use App\Actions\Report\GetClashingLessonsAction;
 use App\Actions\Report\GetDiscountedOrdersReportAction;
+use App\Actions\Report\GetFullVsAvailableInstructorsReportAction;
 use App\Actions\Report\GetGiftVoucherReportAction;
 use App\Actions\Report\GetInstructorAvailabilityAnalyticsAction;
+use App\Actions\Report\GetInstructorStatusChangeReportAction;
 use App\Actions\Report\GetInvoiceDueWithin48HoursAction;
 use App\Actions\Report\GetLowAvailabilityInstructorsAction;
 use App\Actions\Report\GetOffSlotLessonsAction;
@@ -32,6 +34,8 @@ class ReportService extends BaseService
         protected GetLowAvailabilityInstructorsAction $getLowAvailabilityInstructors,
         protected GetDiscountedOrdersReportAction $getDiscountedOrdersReport,
         protected GetGiftVoucherReportAction $getGiftVoucherReport,
+        protected GetInstructorStatusChangeReportAction $getInstructorStatusChangeReport,
+        protected GetFullVsAvailableInstructorsReportAction $getFullVsAvailableInstructorsReport,
     ) {}
 
     /**
@@ -130,5 +134,29 @@ class ReportService extends BaseService
     public function getCancelledLessons(?string $cancelledFrom = null, ?string $cancelledTo = null, ?string $paymentStatus = null): array
     {
         return ($this->getCancelledLessons)($cancelledFrom, $cancelledTo, $paymentStatus);
+    }
+
+    /**
+     * Get the Instructor Status Change Report (Full/Available history).
+     *
+     * @return array{rows: Collection, instructors: Collection, generated_at: string}
+     */
+    public function getInstructorStatusChanges(
+        ?string $dateFrom = null,
+        ?string $dateTo = null,
+        ?int $instructorId = null,
+        ?string $status = null,
+    ): array {
+        return ($this->getInstructorStatusChangeReport)($dateFrom, $dateTo, $instructorId, $status);
+    }
+
+    /**
+     * Get the Full vs Available Instructor Report.
+     *
+     * @return array{summary: array<string, int|float>, rows: Collection, generated_at: string}
+     */
+    public function getFullVsAvailableInstructors(?string $status = null): array
+    {
+        return ($this->getFullVsAvailableInstructorsReport)($status);
     }
 }
