@@ -8,12 +8,18 @@ use App\Enums\InstructorAvailabilityStatus;
 use App\Enums\InstructorFullReason;
 use App\Models\Instructor;
 use App\Models\InstructorAvailabilityStatusLog;
+use App\Models\Student;
 use App\Models\User;
+use App\Services\StudentService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
 class UpdateInstructorAvailabilityStatusAction
 {
+    public function __construct(
+        protected StudentService $studentService,
+    ) {}
+
     /**
      * Toggle an instructor between Available and Full, recording a history
      * entry whenever the status changes (or when the Full reason/notes change).
@@ -49,7 +55,7 @@ class UpdateInstructorAvailabilityStatusAction
 
         $now = CarbonImmutable::now();
 
-        return DB::transaction(function () use (
+        $updatedInstructor = DB::transaction(function () use (
             $instructor,
             $previousStatus,
             $newStatus,
@@ -121,5 +127,16 @@ class UpdateInstructorAvailabilityStatusAction
 
             return $instructor->fresh(['user']);
         });
+
+        $instructor->students()
+            ->select('id')
+            ->chunkById(100, function ($students): void {
+                foreach ($students as $student) {
+                    /** @var Student $student */
+                    $this->studentService->invalidateStudentDashboardCache($student);
+                }
+            });
+
+        return $updatedInstructor;
     }
 }
