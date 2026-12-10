@@ -160,18 +160,19 @@ class BirdContactService extends BaseService
         $isPaid = $order !== null && in_array($order->status, [OrderStatus::ACTIVE, OrderStatus::COMPLETED], true);
 
         return array_filter([
-            // "paymentTaken" is a Yes/No dropdown in Bird
-            'paymentTaken' => $isPaid ? 'Yes' : 'No',
+            // Select option IDs in Bird: option-1 = Yes, option-2 = No
+            'paymentTaken' => $isPaid ? 'option-1' : 'option-2',
+            // Select option IDs in Bird: option-1 = Weekly, option-2 = Monthly (unused), option-3 = Upfront
             'paymentType' => match ($order?->payment_mode) {
-                PaymentMode::UPFRONT => 'Upfront',
-                PaymentMode::WEEKLY => 'Weekly',
+                PaymentMode::WEEKLY => 'option-1',
+                PaymentMode::UPFRONT => 'option-3',
                 default => null,
             },
-            'bookingValue' => $order ? round($order->total_price_pence / 100, 2) : null,
-            'alternativebookinginfo' => $this->alternativeBookingInfo($step5),
+            'bookingValue' => $order ? number_format($order->total_price_pence / 100, 2, '.', '') : null,
+            'alternativeBookingInfo' => $this->alternativeBookingInfo($step5),
             'instructor' => $this->stringOrNull($instructor?->user?->name),
             'dateOfFirstLesson' => $this->stringOrNull($step4['date'] ?? null),
-            'bookingUrl' => $isPaid ? null : $this->bookingUrl($enquiry),
+            'bookingUrl' => $this->bookingUrl($enquiry),
         ], fn ($value) => $value !== null);
     }
 
@@ -190,8 +191,8 @@ class BirdContactService extends BaseService
 
         $parts = array_filter([
             $name !== '' ? 'Name: '.$name : null,
-            ($email = $this->stringOrNull($step5['learner_email'] ?? null)) ? 'Email: '.$email : null,
             ($phone = $this->stringOrNull($step5['learner_phone'] ?? null)) ? 'Phone: '.$phone : null,
+            ($email = $this->stringOrNull($step5['learner_email'] ?? null)) ? 'Email: '.$email : null,
             ($dob = $this->stringOrNull($step5['learner_dob'] ?? null)) ? 'DOB: '.$dob : null,
         ]);
 
@@ -199,9 +200,9 @@ class BirdContactService extends BaseService
     }
 
     /**
-     * Link back to the furthest onboarding step the learner reached (step 6 is
-     * checkout). Staff bookings get none — the learner pays from the emailed
-     * payment link.
+     * Direct link to the onboarding checkout page (step 6). Always sent,
+     * including after payment. Staff bookings get none — the learner pays from
+     * the emailed payment link.
      */
     private function bookingUrl(Enquiry $enquiry): ?string
     {
@@ -209,9 +210,7 @@ class BirdContactService extends BaseService
             return null;
         }
 
-        $step = min(max((int) $enquiry->max_step_reached, 1), 6);
-
-        return route('onboarding.step'.$step, ['uuid' => $enquiry->id]);
+        return route('onboarding.step6', ['uuid' => $enquiry->id]);
     }
 
     /**
