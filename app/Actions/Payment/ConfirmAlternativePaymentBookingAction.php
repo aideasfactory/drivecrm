@@ -89,12 +89,8 @@ class ConfirmAlternativePaymentBookingAction
         $firstPayment = $order->firstLessonPayment();
 
         if ($firstPayment && $firstPayment->isDue()) {
-            $firstPayment->loadMissing('lesson');
-
             $firstPayment->update([
                 'payment_method' => LessonPaymentMethod::ALTERNATIVE,
-                'amount_pence' => (int) ($firstPayment->lesson?->amount_pence ?? $firstPayment->amount_pence),
-                'test_pass_guarantee_pence' => 0,
                 'alternative_payment_confirmed_at' => now(),
                 'alternative_payment_confirmed_by' => $confirmedBy->id,
             ]);
