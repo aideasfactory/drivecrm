@@ -81,7 +81,7 @@ class GetDashboardDateRangeMetricsAction
 
         return [
             'volume' => $this->buildVolumeMetrics($totalLeads, $checkoutOrdersInRange, $firstPaidOrderByStudent),
-            'revenue' => $this->buildRevenueMetrics($paidPaymentsInRange, $legacyUpfrontOrdersInRange, $firstPaidOrderByStudent),
+            'revenue' => $this->buildRevenueMetrics($paidPaymentsInRange, $legacyUpfrontOrdersInRange, $checkoutOrdersInRange, $firstPaidOrderByStudent),
         ];
     }
 
@@ -456,6 +456,7 @@ class GetDashboardDateRangeMetricsAction
     /**
      * @param  Collection<int, object>  $paidPaymentsInRange
      * @param  Collection<int, object>  $legacyUpfrontOrdersInRange
+     * @param  Collection<int, object>  $checkoutOrdersInRange
      * @param  array<int, int>  $firstPaidOrderByStudent
      * @return array{
      *     blockBookingRevenue: array{total: int, new: int, rebooked: int},
@@ -469,6 +470,7 @@ class GetDashboardDateRangeMetricsAction
     private function buildRevenueMetrics(
         Collection $paidPaymentsInRange,
         Collection $legacyUpfrontOrdersInRange,
+        Collection $checkoutOrdersInRange,
         array $firstPaidOrderByStudent,
     ): array {
         $blockRevenue = ['total' => 0, 'new' => 0, 'rebooked' => 0];
@@ -478,11 +480,63 @@ class GetDashboardDateRangeMetricsAction
         $digitalFeeRevenue = ['total' => 0, 'new' => 0, 'rebooked' => 0];
         $totalRevenue = ['total' => 0, 'new' => 0, 'rebooked' => 0];
 
+        $checkoutOrderIds = [];
+
+        foreach ($checkoutOrdersInRange as $order) {
+            $checkoutOrderIds[(int) $order->order_id] = true;
+        }
+
         /** @var array<int, Order> $orderSnapshots */
         $orderSnapshots = [];
 
+        /** @var array<int, true> $countedUpfrontOrders */
+        $countedUpfrontOrders = [];
+
         foreach ($paidPaymentsInRange as $row) {
             $orderId = (int) $row->order_id;
+            $segment = $this->segmentForOrder(
+                $orderId,
+                $row->student_id !== null ? (int) $row->student_id : null,
+                $firstPaidOrderByStudent,
+            );
+            $lessonsCount = (int) $row->lessons_count;
+
+            // Upfront orders are charged once at checkout, so read the exact
+            // order snapshot totals once per order to avoid per-lesson rounding drift.
+            if (
+                $row->payment_mode === PaymentMode::UPFRONT->value
+                && ($row->total_price_pence !== null || $row->package_total_price_pence !== null)
+            ) {
+                if (isset($countedUpfrontOrders[$orderId]) || ! isset($checkoutOrderIds[$orderId])) {
+                    continue;
+                }
+
+                $countedUpfrontOrders[$orderId] = true;
+
+                $bookingFeePence = (int) ($row->booking_fee_pence ?? 0);
+                $digitalFeePence = (int) ($row->digital_fee_pence ?? 0);
+                $guaranteePence = (int) ($row->order_test_pass_guarantee_pence ?? 0);
+                $lessonPence = $row->package_total_price_pence !== null
+                    ? (int) $row->package_total_price_pence
+                    : max(0, (int) ($row->total_price_pence ?? 0) - $bookingFeePence - $digitalFeePence - $guaranteePence);
+
+                $this->accumulateRevenue(
+                    $segment,
+                    $lessonsCount,
+                    $lessonPence,
+                    $bookingFeePence,
+                    $digitalFeePence,
+                    $guaranteePence,
+                    $blockRevenue,
+                    $singleRevenue,
+                    $guaranteeRevenue,
+                    $bookingFeeRevenue,
+                    $digitalFeeRevenue,
+                    $totalRevenue,
+                );
+
+                continue;
+            }
 
             if (! isset($orderSnapshots[$orderId])) {
                 $snapshot = new Order;
@@ -502,17 +556,10 @@ class GetDashboardDateRangeMetricsAction
                 (int) ($row->test_pass_guarantee_pence ?? 0),
             );
 
-            $segment = $this->segmentForOrder(
-                $orderId,
-                $row->student_id !== null ? (int) $row->student_id : null,
-                $firstPaidOrderByStudent,
-            );
-
             $lessonPence = (int) ($breakdown['lesson'] ?? 0);
             $bookingFeePence = (int) ($breakdown['booking_fee'] ?? 0);
             $digitalFeePence = (int) ($breakdown['digital_fee'] ?? 0);
             $guaranteePence = (int) ($breakdown['test_pass_guarantee'] ?? 0);
-            $lessonsCount = (int) $row->lessons_count;
 
             $this->accumulateRevenue(
                 $segment,
