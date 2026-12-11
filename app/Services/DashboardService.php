@@ -35,7 +35,7 @@ class DashboardService extends BaseService
     public function getDateRangeMetrics(CarbonImmutable $start, CarbonImmutable $end): array
     {
         return $this->remember(
-            $this->cacheKey('dashboard', 'range-metrics', $start->toDateString(), $end->toDateString()),
+            $this->cacheKey('dashboard', 'range-metrics', "{$start->toDateString()}:{$end->toDateString()}"),
             fn () => ($this->getDashboardDateRangeMetrics)($start, $end)
         );
     }
