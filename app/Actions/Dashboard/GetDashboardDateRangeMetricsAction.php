@@ -135,7 +135,7 @@ class GetDashboardDateRangeMetricsAction
             ->leftJoin('packages as p', 'p.id', '=', 'o.package_id')
             ->where('o.payment_mode', PaymentMode::UPFRONT->value)
             ->whereNotNull('o.stripe_payment_intent_id')
-            ->whereBetween('o.created_at', [$start, $end])
+            ->whereBetween('o.updated_at', [$start, $end])
             ->whereNotExists(function ($query): void {
                 $query->select(DB::raw(1))
                     ->from('lessons as l')
@@ -167,7 +167,8 @@ class GetDashboardDateRangeMetricsAction
      * An order with card lesson_payments had its checkout paid in [$start, $end]
      * iff it has at least one paid/refunded card payment in [$start, $end] and
      * no paid/refunded card payment strictly before $start. Legacy upfront
-     * orders without lesson_payments use orders.created_at.
+     * orders without lesson_payments use orders.updated_at to match
+     * GetStudentPaymentsAction::backfillUpfrontPayments().
      *
      * @param  Collection<int, object>  $paidPaymentsInRange
      * @param  Collection<int, object>  $legacyUpfrontOrdersInRange
@@ -353,7 +354,7 @@ class GetDashboardDateRangeMetricsAction
                                AND lp2.status IN ('paid', 'refunded')
                                AND (lp2.payment_method IS NULL OR lp2.payment_method = 'card')
                                AND lp2.paid_at IS NOT NULL),
-                            o.created_at
+                            o.updated_at
                         ) as checkout_paid_at"
                     ),
                 ])

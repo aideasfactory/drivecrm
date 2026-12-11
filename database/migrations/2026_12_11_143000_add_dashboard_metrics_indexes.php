@@ -21,7 +21,7 @@ return new class extends Migration
         });
 
         Schema::table('orders', function (Blueprint $table): void {
-            $table->index(['payment_mode', 'created_at'], 'orders_payment_mode_created_at_index');
+            $table->index(['payment_mode', 'updated_at'], 'orders_payment_mode_updated_at_index');
         });
     }
 
@@ -36,7 +36,7 @@ return new class extends Migration
         });
 
         Schema::table('orders', function (Blueprint $table): void {
-            $table->dropIndex('orders_payment_mode_created_at_index');
+            $table->dropIndex('orders_payment_mode_updated_at_index');
         });
     }
 };
