@@ -370,9 +370,13 @@ class Lesson extends Model
         [$totalPence, $guaranteePence] = $this->studentPays();
 
         if (! $this->order || $this->lessonPayment?->isAlternativePayment()) {
+            $lessonPence = $this->lessonPayment?->isUnpaidAlternativePayment()
+                ? (int) $this->amount_pence
+                : $totalPence;
+
             return [
-                'total_pence' => $totalPence,
-                'lesson_pence' => $totalPence,
+                'total_pence' => $lessonPence,
+                'lesson_pence' => $lessonPence,
                 'booking_fee_pence' => 0,
                 'digital_fee_pence' => 0,
                 'test_pass_guarantee_pence' => 0,
