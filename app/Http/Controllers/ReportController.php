@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Report\GetInstructorPackagesReportAction;
 use App\Enums\InstructorAvailabilityStatus;
 use App\Models\Lesson;
 use App\Services\ReportService;
@@ -523,6 +524,67 @@ class ReportController extends Controller
     }
 
     /**
+     * Display the Instructor Packages report (all instructor packages, read-only).
+     */
+    public function instructorPackages(): Response
+    {
+        return Inertia::render('Reports/InstructorPackages', [
+            'report' => $this->reportService->getInstructorPackages(),
+        ]);
+    }
+
+    /**
+     * Download the Instructor Packages report as a CSV file.
+     */
+    public function exportInstructorPackages(Request $request): StreamedResponse
+    {
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'sort' => ['nullable', 'string', Rule::in(GetInstructorPackagesReportAction::SORTABLE_COLUMNS)],
+            'direction' => ['nullable', 'string', Rule::in(['asc', 'desc'])],
+        ]);
+
+        $report = $this->reportService->getInstructorPackages(
+            $validated['search'] ?? null,
+            $validated['sort'] ?? null,
+            $validated['direction'] ?? null,
+        );
+
+        return response()->streamDownload(function () use ($report): void {
+            $handle = fopen('php://output', 'w');
+            fputcsv($handle, [
+                'Instructor',
+                'Package',
+                'Type',
+                'Lessons',
+                'Total Hours',
+                'Total Price (£)',
+                'Price / Lesson (£)',
+                'Price / Hour (£)',
+                'Status',
+            ]);
+
+            foreach ($report['rows'] as $row) {
+                fputcsv($handle, [
+                    $row['instructor_name'],
+                    $row['package_name'],
+                    $row['type'],
+                    $row['lessons_count'],
+                    $row['total_hours'],
+                    number_format($row['total_price_pence'] / 100, 2, '.', ''),
+                    number_format($row['lesson_price_pence'] / 100, 2, '.', ''),
+                    number_format($row['hourly_rate_pence'] / 100, 2, '.', ''),
+                    $row['status_label'],
+                ]);
+            }
+
+            fclose($handle);
+        }, 'instructor-packages-'.CarbonImmutable::now()->format('Y-m-d').'.csv', [
+            'Content-Type' => 'text/csv',
+        ]);
+    }
+
+    /**
      * @return array{date_from: ?string, date_to: ?string, instructor_id: ?int, status: ?string}
      */
     protected function instructorStatusChangeFilters(Request $request): array
@@ -640,6 +702,13 @@ class ReportController extends Controller
                 'description' => 'Lessons kept in the pupil\'s booking to rebook later — chase the instructor to rebook them.',
                 'icon' => 'Archive',
                 'route' => route('reports.banked-lessons'),
+            ],
+            [
+                'key' => 'instructor-packages',
+                'title' => 'Instructor Packages',
+                'description' => 'Every instructor\'s packages with lesson counts, total hours, total prices, and per-lesson / hourly rates.',
+                'icon' => 'Package',
+                'route' => route('reports.instructor-packages'),
             ],
         ];
     }
