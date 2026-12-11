@@ -541,6 +541,12 @@ class PupilController extends Controller
      */
     public function markAlternativePaymentPaid(Request $request, Student $student, Lesson $lesson): JsonResponse
     {
+        $user = $request->user();
+
+        if ($user->isStudent() || ($user->isInstructor() && $student->instructor_id !== $user->instructor?->id)) {
+            return response()->json(['message' => 'You are not authorized to mark payments for this student.'], 403);
+        }
+
         $lessonBelongsToStudent = $student->orders()
             ->whereHas('lessons', fn ($query) => $query->where('id', $lesson->id))
             ->exists();
