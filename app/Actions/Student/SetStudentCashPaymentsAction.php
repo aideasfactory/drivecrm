@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions\Student;
 
 use App\Actions\Shared\LogActivityAction;
+use App\Enums\PaymentMode;
 use App\Enums\PaymentStatus;
 use App\Models\LessonPayment;
 use App\Models\Student;
@@ -55,16 +56,22 @@ class SetStudentCashPaymentsAction
     }
 
     /**
-     * Clear the alternative-payment confirmation on the pupil's lesson
-     * payments that are still due. Paid ones keep it as their record.
+     * Clear the alternative-payment confirmation on the pupil's weekly lesson
+     * payments that are still due, so they return to normal card invoicing.
+     * Paid ones keep it as their record, and upfront alternative-payment orders
+     * (whose Stripe Checkout was already closed) keep theirs so they can still
+     * be marked paid later.
      */
     protected function clearUnpaidAlternativeConfirmations(Student $student): int
     {
         return LessonPayment::query()
             ->where('status', PaymentStatus::DUE)
             ->whereNotNull('alternative_payment_confirmed_at')
-            ->whereHas('lesson.order', fn ($query) => $query->where('student_id', $student->id))
+            ->whereHas('lesson.order', fn ($query) => $query
+                ->where('student_id', $student->id)
+                ->where('payment_mode', PaymentMode::WEEKLY))
             ->update([
+                'payment_method' => null,
                 'alternative_payment_confirmed_at' => null,
                 'alternative_payment_confirmed_by' => null,
             ]);

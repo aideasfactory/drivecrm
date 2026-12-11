@@ -133,6 +133,7 @@ class GetInstructorCalendarAction
                         'student_name' => $studentName,
                         'is_paid' => $isPaid,
                         'is_cash' => $lesson ? $lesson->order?->isCash() === true : null,
+                        ...AlternativePayments::lessonFlags($lesson),
                         'is_late_cancellation' => $lesson && $lesson->status !== LessonStatus::COMPLETED
                             ? $lesson->isLateCancellation()
                             : null,

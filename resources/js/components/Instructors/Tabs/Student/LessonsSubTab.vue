@@ -99,6 +99,8 @@ interface Lesson {
     summary: string | null
     lesson_payment_id: number | null
     payment_status: 'due' | 'paid' | 'refunded' | null
+    payment_method?: 'card' | 'alternative' | null
+    is_alternative_payment?: boolean
     has_stripe_invoice: boolean
     /** Voided automatically: still unpaid a week after the lesson. */
     invoice_cancelled: boolean
@@ -110,6 +112,7 @@ interface Lesson {
     calendar_date: string | null
     alternative_payment_allowed: boolean
     can_sign_off_with_alternative_payment: boolean
+    can_mark_alternative_payment_paid?: boolean
     paid_by_alternative_method: boolean
 }
 
@@ -164,6 +167,8 @@ const viewSummaryTarget = ref<Lesson | null>(null)
 
 // Resend invoice state
 const resendingInvoiceId = ref<number | null>(null)
+// Mark alternative-payment lesson as paid state
+const markingPaidLessonId = ref<number | null>(null)
 
 // Rebook (banked lesson) sheet state
 const isRebookSheetOpen = ref(false)
@@ -224,6 +229,7 @@ const hasStripeMoney = (lesson: Lesson): boolean =>
     lesson.has_payout ||
     (lesson.payment_mode !== 'cash' &&
         lesson.payment_mode !== 'imported' &&
+        !lesson.is_alternative_payment &&
         !lesson.paid_by_alternative_method &&
         (lesson.payment_status === 'paid' || lesson.payment_status === 'refunded'))
 
@@ -543,6 +549,25 @@ const handleConfirmBooking = async () => {
     }
 }
 
+const handleMarkAlternativePaymentPaid = async (lesson: Lesson) => {
+    if (markingPaidLessonId.value !== null) return
+
+    markingPaidLessonId.value = lesson.id
+    try {
+        const response = await axios.post(
+            `/students/${props.studentId}/lessons/${lesson.id}/alternative-payment/mark-paid`,
+        )
+        toast.success(response.data?.message || 'Lesson marked as paid.')
+        await loadLessons()
+    } catch (error: any) {
+        const data = error.response?.data
+        const message = data?.errors?.lesson?.[0] || data?.message || 'Failed to mark lesson as paid'
+        toast.error(message)
+    } finally {
+        markingPaidLessonId.value = null
+    }
+}
+
 const handleSignOff = async () => {
     if (!signOffTarget.value) return
 
@@ -846,7 +871,11 @@ onMounted(async () => {
                                         <Banknote class="h-3 w-3" />
                                         Cash
                                     </Badge>
-                                    <Badge v-else-if="lesson.paid_by_alternative_method" variant="outline" class="gap-1">
+                                    <Badge
+                                        v-else-if="lesson.is_alternative_payment || lesson.paid_by_alternative_method"
+                                        variant="outline"
+                                        class="gap-1"
+                                    >
                                         <HandCoins class="h-3 w-3" />
                                         Alternative method
                                     </Badge>
@@ -881,6 +910,18 @@ onMounted(async () => {
                             </TableCell>
                             <TableCell class="text-right">
                                 <div class="flex items-center justify-end gap-2">
+                                    <Button
+                                        v-if="!lesson.is_banked && lesson.can_mark_alternative_payment_paid"
+                                        variant="outline"
+                                        size="sm"
+                                        :disabled="markingPaidLessonId === lesson.id"
+                                        @click="handleMarkAlternativePaymentPaid(lesson)"
+                                        class="gap-1"
+                                    >
+                                        <Loader2 v-if="markingPaidLessonId === lesson.id" class="h-4 w-4 animate-spin" />
+                                        <PoundSterling v-else class="h-4 w-4" />
+                                        Mark as Paid
+                                    </Button>
                                     <Button
                                         v-if="lesson.is_banked"
                                         variant="outline"
@@ -1098,16 +1139,18 @@ onMounted(async () => {
                         <AlertTitle>The pupil will pay the instructor directly</AlertTitle>
                         <AlertDescription v-if="confirmBookingTarget?.payment_mode === 'upfront'">
                             This is a pay-in-full booking. Confirming it cancels the pupil's card payment link and
-                            marks all {{ confirmBookingTarget.lessons_count }}
-                            {{ confirmBookingTarget.lessons_count === 1 ? 'lesson' : 'lessons' }} as paid
-                            ({{ formatCurrency(confirmBookingTarget.amount_pence) }}, no booking or digital fees). Only
-                            confirm once the instructor has the full amount. The instructor isn't paid through Drive for
-                            these lessons, and late cancellations or no-shows aren't covered.
+                            records all {{ confirmBookingTarget.lessons_count }}
+                            {{ confirmBookingTarget.lessons_count === 1 ? 'lesson' : 'lessons' }} as alternative payment
+                            ({{ formatCurrency(confirmBookingTarget.amount_pence) }}, no booking or digital fees). Each
+                            lesson stays marked as unpaid until you or the instructor mark it as paid. The instructor
+                            isn't paid through Drive for these lessons, and late cancellations or no-shows aren't
+                            covered.
                         </AlertDescription>
                         <AlertDescription v-else>
-                            This confirms the booking and cancels the pupil's card payment link. The instructor isn't
-                            paid through Drive for lessons paid this way, and late cancellations or no-shows aren't
-                            covered. Later lessons are still invoiced as normal.
+                            This confirms the booking and cancels the pupil's card payment link. The first lesson is
+                            recorded as alternative payment and stays marked as unpaid until you or the instructor mark
+                            it as paid. The instructor isn't paid through Drive for lessons paid this way, and late
+                            cancellations or no-shows aren't covered. Later lessons are still invoiced as normal.
                         </AlertDescription>
                     </Alert>
                     <div class="flex items-start gap-3 rounded-md border border-input p-3">
@@ -1118,12 +1161,7 @@ onMounted(async () => {
                             class="mt-0.5"
                         />
                         <Label for="confirm_booking_risks" class="cursor-pointer leading-snug">
-                            <template v-if="confirmBookingTarget?.payment_mode === 'upfront'">
-                                I confirm the pupil has paid in full by an alternative method and I accept the risks.
-                            </template>
-                            <template v-else>
-                                I confirm the pupil is paying by an alternative method and I accept the risks.
-                            </template>
+                            I confirm the pupil is paying by an alternative method and I accept the risks.
                         </Label>
                     </div>
                 </div>

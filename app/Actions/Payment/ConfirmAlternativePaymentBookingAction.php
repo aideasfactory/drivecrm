@@ -26,20 +26,22 @@ class ConfirmAlternativePaymentBookingAction
 
     /**
      * Confirm a booking still awaiting its first payment because the
-     * instructor has confirmed the pupil pays by an alternative method. The
-     * order becomes active and its lessons pending, as after a first card
-     * payment.
+     * instructor or admin has confirmed the pupil pays by an alternative
+     * method. The order becomes active and its lessons pending, as after a
+     * first card payment.
      *
-     * Weekly: nothing is marked paid. The first lesson's payment is only
-     * flagged as confirmed so it is never invoiced or chased, and it is
-     * recorded as paid when the lesson is signed off.
+     * Neither weekly nor pay-in-full lessons are marked paid here: the
+     * alternative payment method is recorded while each lesson stays unpaid
+     * (due) until an instructor or admin explicitly marks it paid later.
      *
-     * Pay in full: the pupil has paid the instructor for the whole block, so
-     * every lesson is recorded as paid by the alternative method now. As at
-     * an alternative sign-off, fees are waived (amount = the lesson price), no
-     * guarantee is carried and no payout is made when the lesson is signed off.
-     * The order's booking and digital fees are removed too, so every view
-     * shows the lesson price with no fee split.
+     * Weekly: the first lesson's payment is marked as alternative payment and
+     * flagged as confirmed (with fees waived) so it is never invoiced or
+     * chased, while remaining due.
+     *
+     * Pay in full: every non-cancelled lesson receives a due alternative-method
+     * payment record at the lesson price (fees waived, no guarantee carried),
+     * and the order's booking and digital fees are removed so every view shows
+     * the lesson price with no fee split.
      *
      * The caller must close the order's Stripe Checkout session first.
      * Returns true only for the call that confirmed the order.
@@ -54,7 +56,7 @@ class ConfirmAlternativePaymentBookingAction
             }
 
             if ($lockedOrder->isUpfront()) {
-                $this->recordLessonsPaid($lockedOrder, $confirmedBy);
+                $this->recordLessonsUnpaid($lockedOrder, $confirmedBy);
                 ($this->waiveOrderFees)($lockedOrder);
             } else {
                 $this->flagFirstPaymentConfirmed($lockedOrder, $confirmedBy);
@@ -88,6 +90,7 @@ class ConfirmAlternativePaymentBookingAction
 
         if ($firstPayment && $firstPayment->isDue()) {
             $firstPayment->update([
+                'payment_method' => LessonPaymentMethod::ALTERNATIVE,
                 'alternative_payment_confirmed_at' => now(),
                 'alternative_payment_confirmed_by' => $confirmedBy->id,
             ]);
@@ -95,11 +98,11 @@ class ConfirmAlternativePaymentBookingAction
     }
 
     /**
-     * Create a PAID, alternative-method payment record for each lesson of a
-     * pay-in-full order at the lesson price. Cancelled lessons and lessons
+     * Create a DUE (unpaid), alternative-method payment record for each lesson
+     * of a pay-in-full order at the lesson price. Cancelled lessons and lessons
      * that already have a payment record are skipped.
      */
-    protected function recordLessonsPaid(Order $order, User $confirmedBy): void
+    protected function recordLessonsUnpaid(Order $order, User $confirmedBy): void
     {
         $lessons = $order->lessons()
             ->where('status', '!=', LessonStatus::CANCELLED)
@@ -115,10 +118,10 @@ class ConfirmAlternativePaymentBookingAction
                 'lesson_id' => $lesson->id,
                 'amount_pence' => (int) $lesson->amount_pence,
                 'test_pass_guarantee_pence' => 0,
-                'status' => PaymentStatus::PAID,
+                'status' => PaymentStatus::DUE,
                 'payment_method' => LessonPaymentMethod::ALTERNATIVE,
                 'due_date' => $lesson->date,
-                'paid_at' => now(),
+                'paid_at' => null,
                 'alternative_payment_confirmed_at' => now(),
                 'alternative_payment_confirmed_by' => $confirmedBy->id,
             ]);

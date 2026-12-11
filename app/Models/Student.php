@@ -73,8 +73,22 @@ class Student extends Model
 
                 foreach ($this->orders as $order) {
                     if ($order->payment_mode === PaymentMode::UPFRONT) {
-                        if (in_array($order->status, [OrderStatus::ACTIVE, OrderStatus::COMPLETED])) {
+                        if (! in_array($order->status, [OrderStatus::ACTIVE, OrderStatus::COMPLETED])) {
+                            continue;
+                        }
+
+                        $hasAlternativePayments = $order->lessons->contains(
+                            fn ($lesson): bool => $lesson->lessonPayment?->isAlternativePayment() === true
+                        );
+
+                        if (! $hasAlternativePayments) {
                             $total += $order->package_total_price_pence ?? 0;
+                        } else {
+                            foreach ($order->lessons as $lesson) {
+                                if ($lesson->lessonPayment?->status === PaymentStatus::PAID) {
+                                    $total += $lesson->lessonPayment->amount_pence;
+                                }
+                            }
                         }
                     } else {
                         foreach ($order->lessons as $lesson) {

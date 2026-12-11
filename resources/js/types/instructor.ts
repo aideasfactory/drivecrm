@@ -210,6 +210,13 @@ export interface CalendarItemResponse {
   /** Under 48 hours' notice. Informational: late cancellations are never paid out. */
   /** Pupil pays the instructor in cash at the lesson (no Stripe). */
   is_cash?: boolean | null
+  payment_method?: 'card' | 'alternative' | null
+  is_alternative_payment?: boolean | null
+  alternative_payment_allowed?: boolean | null
+  can_confirm_alternative_payment?: boolean | null
+  can_sign_off_with_alternative_payment?: boolean | null
+  can_mark_alternative_payment_paid?: boolean | null
+  paid_by_alternative_method?: boolean | null
   is_late_cancellation?: boolean | null
   /** Booking still awaiting its first payment: cancelling cancels the whole booking. */
   awaiting_payment?: boolean | null

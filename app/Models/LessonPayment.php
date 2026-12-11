@@ -67,6 +67,24 @@ class LessonPayment extends Model
     }
 
     /**
+     * True when this lesson payment uses an alternative payment method,
+     * whether it is still unpaid (due) or has been marked paid.
+     */
+    public function isAlternativePayment(): bool
+    {
+        return $this->payment_method === LessonPaymentMethod::ALTERNATIVE
+            || $this->hasAlternativePaymentConfirmed();
+    }
+
+    /**
+     * True when this lesson is marked as alternative payment and still unpaid.
+     */
+    public function isUnpaidAlternativePayment(): bool
+    {
+        return $this->isDue() && $this->isAlternativePayment();
+    }
+
+    /**
      * True when an instructor has confirmed this lesson is paid by an
      * alternative method. It is then never invoiced or chased.
      */

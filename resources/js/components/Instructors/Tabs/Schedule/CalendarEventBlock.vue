@@ -27,6 +27,8 @@ export interface CalendarEvent {
     isPaid: boolean | null
     /** Pupil pays the instructor in cash at the lesson (no Stripe). */
     isCash?: boolean | null
+    /** Pupil is paying by an alternative method (may still be unpaid or already marked paid). */
+    isAlternativePayment?: boolean | null
     /** Package week booked onto a time already taken; the DRIVE team is rearranging it. */
     isProvisional?: boolean
     /** Who rearranges it: the instructor when they booked the clash, otherwise the DRIVE team. */
@@ -103,6 +105,9 @@ const isPaid = computed(() => props.event.isPaid === true)
 
 /** Whether the pupil pays the instructor in cash at the lesson */
 const isCash = computed(() => props.event.isCash === true)
+
+/** Whether the lesson uses an alternative payment method (paid or unpaid) */
+const isAlternativePayment = computed(() => props.event.isAlternativePayment === true)
 
 /** "Cash – collect £60.00" for a booked cash lesson */
 const cashLabel = computed(() => {
@@ -186,12 +191,21 @@ const statusLabel = computed(() => {
 
     const status = props.event.status
 
-    if (status === 'completed') return isCash.value ? 'Completed – Paid in cash' : 'Completed'
+    if (status === 'completed') {
+        if (isCash.value) return 'Completed – Paid in cash'
+        return isAlternativePayment.value ? 'Completed · Alt. payment' : 'Completed'
+    }
     if (status === 'booked' && isCash.value) return cashLabel.value
-    if (status === 'booked' && isPaid.value) return 'Booked & Paid'
-    if (status === 'booked') return 'Booked (Unpaid)'
+    if (status === 'booked' && isPaid.value) {
+        return isAlternativePayment.value ? 'Booked & Paid · Alt. payment' : 'Booked & Paid'
+    }
+    if (status === 'booked') {
+        return isAlternativePayment.value ? 'Booked (Unpaid) · Alt. payment' : 'Booked (Unpaid)'
+    }
     if (status === 'draft') return props.event.studentName ? `Held - ${props.event.studentName}` : 'Held'
-    if (status === 'reserved') return 'Booked — Paying Weekly'
+    if (status === 'reserved') {
+        return isAlternativePayment.value ? 'Booked (Unpaid) · Alt. payment' : 'Booked — Paying Weekly'
+    }
 
     return props.event.isAvailable ? 'Available' : 'Unavailable'
 })

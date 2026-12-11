@@ -537,6 +537,7 @@ function toCalendarEvent(item: CalendarItemResponse): CalendarEvent {
         studentName: item.student_name,
         isPaid: item.is_paid,
         isCash: item.is_cash ?? null,
+        isAlternativePayment: item.is_alternative_payment ?? null,
         isProvisional: item.is_provisional ?? false,
         provisionalHandledBy: item.provisional_handled_by ?? null,
         amountPence: item.amount_pence ?? null,
@@ -582,6 +583,13 @@ async function loadCalendarRange(startDate: string, endDate: string) {
                     student_name: item.student_name ?? null,
                     is_paid: item.is_paid ?? null,
                     is_cash: item.is_cash ?? null,
+                    payment_method: item.payment_method ?? null,
+                    is_alternative_payment: item.is_alternative_payment ?? null,
+                    alternative_payment_allowed: item.alternative_payment_allowed ?? null,
+                    can_confirm_alternative_payment: item.can_confirm_alternative_payment ?? null,
+                    can_sign_off_with_alternative_payment: item.can_sign_off_with_alternative_payment ?? null,
+                    can_mark_alternative_payment_paid: item.can_mark_alternative_payment_paid ?? null,
+                    paid_by_alternative_method: item.paid_by_alternative_method ?? null,
                     is_late_cancellation: item.is_late_cancellation ?? null,
                     awaiting_payment: item.awaiting_payment ?? null,
                     is_provisional: item.is_provisional ?? false,
@@ -985,6 +993,36 @@ const editItemCanOpenLesson = computed(() => {
     const item = itemsMap.value.get(editForm.value.id)
     return !!item?.lesson_id && !!item?.student_id && item.status !== 'draft'
 })
+
+const markingLessonPaid = ref(false)
+
+const editItemCanMarkAltPaymentPaid = computed(() => {
+    const item = itemsMap.value.get(editForm.value.id)
+    return !!item?.lesson_id && !!item?.student_id && item.can_mark_alternative_payment_paid === true
+})
+
+async function markLessonPaidFromDiary() {
+    const item = itemsMap.value.get(editForm.value.id)
+    if (!item?.lesson_id || !item.student_id || markingLessonPaid.value) return
+
+    markingLessonPaid.value = true
+    try {
+        const response = await axios.post(
+            `/students/${item.student_id}/lessons/${item.lesson_id}/alternative-payment/mark-paid`,
+        )
+        toast({ title: response.data?.message || 'Lesson marked as paid.' })
+        isBookedSlotActionsOpen.value = false
+        await loadCalendarRange(rangeStartFormatted.value, rangeEndFormatted.value)
+    } catch (error: any) {
+        const message =
+            error.response?.data?.errors?.lesson?.[0] ||
+            error.response?.data?.message ||
+            'Failed to mark lesson as paid'
+        toast({ title: message, variant: 'destructive' })
+    } finally {
+        markingLessonPaid.value = false
+    }
+}
 
 /** Open the lesson in the pupil's Lessons tab (details, summary and sign-off). */
 function openLesson() {
@@ -2711,6 +2749,19 @@ onMounted(() => {
                         <span>
                             <span class="block font-medium">Open lesson</span>
                             <span class="block text-xs font-normal opacity-80">Lesson details, summary and sign-off</span>
+                        </span>
+                    </Button>
+                    <Button
+                        v-if="editItemCanMarkAltPaymentPaid"
+                        variant="outline"
+                        class="h-auto w-full items-start justify-start gap-3 whitespace-normal px-4 py-3 text-left"
+                        :disabled="markingLessonPaid"
+                        @click="markLessonPaidFromDiary"
+                    >
+                        <PoundSterling class="mt-0.5 h-4 w-4 shrink-0" />
+                        <span>
+                            <span class="block font-medium">{{ markingLessonPaid ? 'Marking as paid…' : 'Mark as paid' }}</span>
+                            <span class="block text-xs font-normal text-muted-foreground">Record alternative payment as received</span>
                         </span>
                     </Button>
                     <Button

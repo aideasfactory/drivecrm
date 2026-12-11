@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use App\Enums\LessonPaymentMethod;
 use App\Enums\LessonStatus;
 use App\Enums\OrderSource;
 use App\Enums\PaymentMode;
@@ -18,12 +19,11 @@ use App\Models\Student;
  * The only gate is the owner's switch on the pupil
  * (`students.cash_payments_enabled`, shown as "Alternative payment method").
  * Bookings stay card bookings: the pupil is invoiced and reminded as usual
- * and can pay by card at any time. The instructor can confirm a booking that
- * is still awaiting its first payment, and sign off an unpaid lesson by
- * confirming the pupil paid another way. Weekly (pay-as-you-go) and pay-in-full
- * orders: confirming a pay-in-full booking records every lesson as paid by the
- * alternative method there and then, since the pupil pays the whole block up
- * front.
+ * and can pay by card at any time. The instructor or admin can confirm a
+ * booking that is still awaiting its first payment (recording the alternative
+ * payment method while leaving lessons unpaid until explicitly marked paid),
+ * mark an unpaid alternative-payment lesson as paid later, or sign off an
+ * unpaid lesson by confirming the pupil paid another way.
  */
 final class AlternativePayments
 {
@@ -124,28 +124,74 @@ final class AlternativePayments
     }
 
     /**
-     * What the instructor can do about the lesson's payment, for API and web
-     * responses. All null when there is no lesson. Needs `order.student` and
-     * `lessonPayment` loaded to avoid extra queries.
+     * Whether this lesson can be marked as paid by an alternative method now:
+     * a non-cancelled, non-draft lesson with a due payment that is already
+     * recorded as alternative payment, or belongs to an active order where
+     * alternative payments are enabled for the pupil.
+     */
+    public static function canMarkAsPaid(?Lesson $lesson): bool
+    {
+        if (! $lesson || in_array($lesson->status, [LessonStatus::CANCELLED, LessonStatus::DRAFT], true)) {
+            return false;
+        }
+
+        $payment = $lesson->lessonPayment;
+
+        if (! $payment || ! $payment->isDue()) {
+            return false;
+        }
+
+        if ($payment->isAlternativePayment()) {
+            return true;
+        }
+
+        $order = $lesson->order;
+
+        return self::allowedForOrder($order) && $order->isActive();
+    }
+
+    /**
+     * What the instructor/admin can do about the lesson's payment, for API and
+     * web responses. All null when there is no lesson. Needs `order.student`
+     * and `lessonPayment` loaded to avoid extra queries.
      *
-     * @return array{alternative_payment_allowed: bool|null, can_confirm_alternative_payment: bool|null, can_sign_off_with_alternative_payment: bool|null, paid_by_alternative_method: bool|null}
+     * @return array{
+     *     payment_method: string|null,
+     *     is_alternative_payment: bool|null,
+     *     alternative_payment_allowed: bool|null,
+     *     can_confirm_alternative_payment: bool|null,
+     *     can_sign_off_with_alternative_payment: bool|null,
+     *     can_mark_alternative_payment_paid: bool|null,
+     *     paid_by_alternative_method: bool|null,
+     * }
      */
     public static function lessonFlags(?Lesson $lesson): array
     {
         if (! $lesson) {
             return [
+                'payment_method' => null,
+                'is_alternative_payment' => null,
                 'alternative_payment_allowed' => null,
                 'can_confirm_alternative_payment' => null,
                 'can_sign_off_with_alternative_payment' => null,
+                'can_mark_alternative_payment_paid' => null,
                 'paid_by_alternative_method' => null,
             ];
         }
 
+        $payment = $lesson->lessonPayment;
+        $isAlternativePayment = $payment?->isAlternativePayment() === true;
+        $paymentMethod = $payment?->payment_method?->value
+            ?? ($isAlternativePayment ? LessonPaymentMethod::ALTERNATIVE->value : null);
+
         return [
+            'payment_method' => $paymentMethod,
+            'is_alternative_payment' => $isAlternativePayment,
             'alternative_payment_allowed' => self::allowedForOrder($lesson->order),
             'can_confirm_alternative_payment' => self::canConfirmBooking($lesson->order),
             'can_sign_off_with_alternative_payment' => self::canSignOffWithAlternativePayment($lesson),
-            'paid_by_alternative_method' => $lesson->lessonPayment?->isPaidByAlternativeMethod() === true,
+            'can_mark_alternative_payment_paid' => self::canMarkAsPaid($lesson),
+            'paid_by_alternative_method' => $payment?->isPaidByAlternativeMethod() === true,
         ];
     }
 }
