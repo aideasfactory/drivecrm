@@ -60,7 +60,7 @@ class SignOffLessonAction
 
         $isImported = $lesson->order->isImported();
         $isCash = $lesson->order->isCash();
-        $isAlternativePayment = $lesson->lessonPayment?->isPaidByAlternativeMethod() === true;
+        $isAlternativePayment = $lesson->lessonPayment?->isAlternativePayment() === true;
 
         // Guard: instructor onboarding complete and payouts enabled
         // payouts_enabled correlates with Stripe's 'transfers' capability — without it,
@@ -84,6 +84,10 @@ class SignOffLessonAction
         } elseif ($lesson->order->isUpfront()) {
             if (! $lesson->order->isActive()) {
                 throw new Exception('Cannot sign off lesson. The order has not been paid for.');
+            }
+
+            if ($lesson->lessonPayment && ! $lesson->lessonPayment->isPaid()) {
+                throw new Exception('Cannot sign off lesson. Payment has not been received yet.');
             }
         }
 

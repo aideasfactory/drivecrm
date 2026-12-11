@@ -61,8 +61,9 @@ const toggleCashPayments = async () => {
                     at any time.
                 </li>
                 <li>
-                    The instructor can confirm a booking that hasn't been paid, and sign off an unpaid pay-as-you-go
-                    lesson by confirming the pupil paid them another way. They accept the risk each time.
+                    The instructor or admin can confirm a booking that hasn't been paid (recording the alternative
+                    payment method while keeping lessons marked as unpaid), then mark each lesson as paid once payment
+                    is received.
                 </li>
                 <li>Unpaid bookings for this pupil are not cancelled automatically.</li>
                 <li>

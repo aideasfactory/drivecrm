@@ -62,10 +62,12 @@ use App\Services\InstructorService;
 use App\Services\LessonSignOffService;
 use App\Services\OrderService;
 use App\Services\StudentService;
+use App\Support\AlternativePayments;
 use App\Support\CashBookings;
 use App\Support\StripeTransferFailure;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -531,6 +533,36 @@ class PupilController extends Controller
 
         return response()->json([
             'message' => 'Booking confirmed. The pupil is paying by an alternative method.',
+        ]);
+    }
+
+    /**
+     * Mark an unpaid alternative-payment lesson as paid without signing it off.
+     */
+    public function markAlternativePaymentPaid(Request $request, Student $student, Lesson $lesson): JsonResponse
+    {
+        $lessonBelongsToStudent = $student->orders()
+            ->whereHas('lessons', fn ($query) => $query->where('id', $lesson->id))
+            ->exists();
+
+        if (! $lessonBelongsToStudent) {
+            return response()->json(['message' => 'Lesson not found for this student.'], 404);
+        }
+
+        $outcome = $this->alternativePaymentService->markLessonPaid($lesson, $request->user());
+
+        $lesson->refresh()->loadMissing(['order.student', 'lessonPayment']);
+
+        return response()->json([
+            'message' => $outcome === 'card'
+                ? 'This lesson has already been paid by card.'
+                : 'Lesson marked as paid.',
+            'lesson' => [
+                'id' => $lesson->id,
+                'payment_status' => $lesson->lessonPayment?->status?->value,
+                'paid_at' => $lesson->lessonPayment?->paid_at?->toIso8601String(),
+                ...AlternativePayments::lessonFlags($lesson),
+            ],
         ]);
     }
 

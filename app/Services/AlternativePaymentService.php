@@ -9,6 +9,7 @@ use App\Actions\Payment\GetConfirmableAlternativePaymentBookingsAction;
 use App\Actions\Payment\RecordAlternativeLessonPaymentAction;
 use App\Actions\Payment\WaiveAlternativePaymentOrderFeesAction;
 use App\Actions\Shared\LogActivityAction;
+use App\Enums\CalendarItemStatus;
 use App\Enums\PaymentStatus;
 use App\Models\Lesson;
 use App\Models\Order;
@@ -158,6 +159,127 @@ class AlternativePaymentService extends BaseService
     }
 
     /**
+     * Mark an unpaid alternative-payment lesson as paid without signing it off.
+     *
+     * Never creates, changes or refunds a Stripe charge. If the lesson has an
+     * open unpaid Stripe invoice (for example a later weekly lesson where
+     * alternative payments are enabled for the pupil), that invoice is voided
+     * first; if Stripe reports it was already paid by card, it is recorded as
+     * a card payment instead.
+     *
+     * @return 'alternative'|'card'
+     *
+     * @throws ValidationException When the lesson cannot be marked paid or an open invoice cannot be voided.
+     */
+    public function markLessonPaid(Lesson $lesson, User $markedBy): string
+    {
+        $lesson->loadMissing(['order.student', 'order.instructor', 'lessonPayment', 'calendarItem.travelItem']);
+
+        if (! AlternativePayments::canMarkAsPaid($lesson)) {
+            $message = $lesson->lessonPayment?->isPaid()
+                ? 'This lesson is already marked as paid.'
+                : 'This lesson cannot be marked as paid by an alternative method.';
+
+            throw ValidationException::withMessages([
+                'lesson' => $message,
+            ]);
+        }
+
+        $payment = $lesson->lessonPayment;
+
+        if ($payment->stripe_invoice_id && ! $payment->hasInvoiceCancelled()) {
+            $result = $this->stripeService->voidInvoice($payment->stripe_invoice_id);
+
+            if ($result['status'] === 'paid') {
+                $payment->update([
+                    'status' => PaymentStatus::PAID,
+                    'stripe_charge_id' => $result['charge_id'] ?? $payment->stripe_charge_id,
+                    'paid_at' => now(),
+                ]);
+
+                $this->promoteReservedCalendarItem($lesson);
+
+                Log::info('Invoice found paid when marking alternative lesson paid — recorded as card payment', [
+                    'lesson_id' => $lesson->id,
+                    'lesson_payment_id' => $payment->id,
+                    'stripe_invoice_id' => $payment->stripe_invoice_id,
+                ]);
+
+                return 'card';
+            }
+
+            if ($result['status'] !== 'voided') {
+                throw ValidationException::withMessages([
+                    'lesson' => "We couldn't cancel the pupil's card payment request for this lesson. If they are paying by card right now, wait for it to go through. Otherwise try again in a minute.",
+                ]);
+            }
+        }
+
+        ($this->recordLessonPayment)($payment, $markedBy);
+        $this->promoteReservedCalendarItem($lesson);
+        $this->logLessonMarkedPaid($lesson, $markedBy);
+
+        Log::info('Alternative-payment lesson marked as paid', [
+            'lesson_id' => $lesson->id,
+            'lesson_payment_id' => $payment->id,
+            'marked_by_user_id' => $markedBy->id,
+        ]);
+
+        return 'alternative';
+    }
+
+    protected function promoteReservedCalendarItem(Lesson $lesson): void
+    {
+        $calendarItem = $lesson->calendarItem;
+
+        if ($calendarItem && $calendarItem->status === CalendarItemStatus::RESERVED) {
+            $calendarItem->update(['status' => CalendarItemStatus::BOOKED]);
+            $calendarItem->travelItem?->update(['status' => CalendarItemStatus::BOOKED]);
+        }
+
+        if ($lesson->instructor_id && $lesson->date) {
+            app(InstructorCalendarService::class)->invalidateCalendarCache(
+                $lesson->instructor_id,
+                $lesson->date->toDateString()
+            );
+        }
+    }
+
+    protected function logLessonMarkedPaid(Lesson $lesson, User $markedBy): void
+    {
+        $order = $lesson->order;
+        $student = $order?->student;
+        $instructor = $order?->instructor;
+        $lessonDate = $lesson->date?->format('j M Y') ?? 'unscheduled';
+        $metadata = [
+            'lesson_id' => $lesson->id,
+            'order_id' => $order?->id,
+            'alternative_payment' => true,
+            'marked_by_user_id' => $markedBy->id,
+        ];
+
+        if ($student) {
+            ($this->logActivity)(
+                $student,
+                "Lesson on {$lessonDate} marked as paid by {$markedBy->name} (alternative payment method).",
+                'payment',
+                $metadata
+            );
+        }
+
+        if ($instructor) {
+            $studentName = trim(($student?->first_name ?? '').' '.($student?->surname ?? ''));
+
+            ($this->logActivity)(
+                $instructor,
+                "Lesson on {$lessonDate} for {$studentName} marked as paid by {$markedBy->name} (alternative payment method).",
+                'payment',
+                $metadata
+            );
+        }
+    }
+
+    /**
      * The pupil's bookings still awaiting their first payment that can be
      * confirmed as paid by an alternative method, earliest lesson first.
      *
@@ -234,7 +356,7 @@ class AlternativePaymentService extends BaseService
         $details = "{$order->package_name} ({$order->package_lessons_count} lessons)";
 
         if ($order->isUpfront()) {
-            $details .= ', paid in full: all lessons recorded as paid';
+            $details .= ', pay in full: lessons recorded as unpaid until marked paid';
         }
 
         if ($student) {

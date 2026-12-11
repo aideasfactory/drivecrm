@@ -7,6 +7,7 @@ namespace App\Actions\Instructor;
 use App\Enums\LessonPaymentMethod;
 use App\Enums\LessonStatus;
 use App\Enums\PaymentMode;
+use App\Enums\PaymentStatus;
 use App\Models\Instructor;
 use App\Models\Lesson;
 use Illuminate\Support\Collection;
@@ -28,7 +29,9 @@ class GetInstructorCashLessonsAction
             ->where('status', LessonStatus::COMPLETED)
             ->where(fn ($query) => $query
                 ->whereHas('order', fn ($order) => $order->where('payment_mode', PaymentMode::CASH))
-                ->orWhereHas('lessonPayment', fn ($payment) => $payment->where('payment_method', LessonPaymentMethod::ALTERNATIVE)))
+                ->orWhereHas('lessonPayment', fn ($payment) => $payment
+                    ->where('payment_method', LessonPaymentMethod::ALTERNATIVE)
+                    ->where('status', PaymentStatus::PAID)))
             ->with(['order.student', 'lessonPayment'])
             ->orderByDesc('completed_at')
             ->get()

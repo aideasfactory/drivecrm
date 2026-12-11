@@ -47,6 +47,8 @@ class LessonResource extends JsonResource
             'resources_count' => $this['resources_count'],
             'payment_status' => $this['payment_status'],
             'payment_mode' => $this['payment_mode'],
+            'payment_method' => $this['payment_method'] ?? null,
+            'is_alternative_payment' => $this['is_alternative_payment'] ?? false,
             'booked_by_head_office' => $this['booked_by_head_office'],
             // Same rule as Order::canBeCancelledBy(): instructors can only rearrange Head Office bookings.
             'can_cancel' => ! ($request->user()?->isInstructor() === true && $this['booked_by_head_office']),
@@ -54,6 +56,7 @@ class LessonResource extends JsonResource
             'alternative_payment_allowed' => $this['alternative_payment_allowed'],
             'can_confirm_alternative_payment' => $this['can_confirm_alternative_payment'],
             'can_sign_off_with_alternative_payment' => $this['can_sign_off_with_alternative_payment'],
+            'can_mark_alternative_payment_paid' => $this['can_mark_alternative_payment_paid'] ?? false,
             'paid_by_alternative_method' => $this['paid_by_alternative_method'],
             ...LessonDeletionFlags::build(
                 $this['deletion_request'] ?? null,

@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\V1\InstructorStripeController;
 use App\Http\Controllers\Api\V1\InstructorStudentController;
 use App\Http\Controllers\Api\V1\InstructorStudentProgressController;
 use App\Http\Controllers\Api\V1\InstructorVehicleController;
+use App\Http\Controllers\Api\V1\LessonAlternativePaymentController;
 use App\Http\Controllers\Api\V1\LessonResourceController;
 use App\Http\Controllers\Api\V1\LessonSignOffController;
 use App\Http\Controllers\Api\V1\MessageController;
@@ -192,6 +193,7 @@ Route::prefix('v1')->group(function (): void {
         Route::patch('students/{student}/pickup-points/{pickupPoint}/default', [StudentPickupPointController::class, 'setDefault']);
         Route::post('students/{student}/lessons/{lesson}/resources', [LessonResourceController::class, 'store']);
         Route::post('students/{student}/lessons/{lesson}/sign-off', [LessonSignOffController::class, 'store']);
+        Route::post('students/{student}/lessons/{lesson}/alternative-payment/mark-paid', [LessonAlternativePaymentController::class, 'markPaid']);
         // Resources
         Route::get('resources', [ResourceController::class, 'index']);
         Route::get('resources/{resource}', [ResourceController::class, 'show']);

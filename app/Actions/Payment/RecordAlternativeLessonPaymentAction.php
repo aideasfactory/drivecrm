@@ -32,8 +32,8 @@ class RecordAlternativeLessonPaymentAction
             'amount_pence' => (int) ($payment->lesson?->amount_pence ?? $payment->amount_pence),
             'test_pass_guarantee_pence' => 0,
             'paid_at' => now(),
-            'alternative_payment_confirmed_at' => now(),
-            'alternative_payment_confirmed_by' => $confirmedBy->id,
+            'alternative_payment_confirmed_at' => $payment->alternative_payment_confirmed_at ?? now(),
+            'alternative_payment_confirmed_by' => $payment->alternative_payment_confirmed_by ?? $confirmedBy->id,
         ]);
 
         return $payment;

@@ -379,6 +379,8 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
         ->name('students.lessons.delete-signed-off');
     Route::post('/students/{student}/orders/{order}/alternative-payment', [PupilController::class, 'confirmAlternativePayment'])
         ->name('students.orders.alternative-payment');
+    Route::post('/students/{student}/lessons/{lesson}/alternative-payment/mark-paid', [PupilController::class, 'markAlternativePaymentPaid'])
+        ->name('students.lessons.alternative-payment.mark-paid');
 
     // Student Pickup Points
     Route::get('/students/{student}/pickup-points', [PupilController::class, 'pickupPoints'])
