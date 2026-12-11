@@ -552,6 +552,7 @@ class ReportController extends Controller
 
         return response()->streamDownload(function () use ($report): void {
             $handle = fopen('php://output', 'w');
+            fwrite($handle, "\xEF\xBB\xBF");
             fputcsv($handle, [
                 'Instructor',
                 'Package',
@@ -562,10 +563,10 @@ class ReportController extends Controller
                 'Price / Lesson (£)',
                 'Price / Hour (£)',
                 'Status',
-            ]);
+            ], escape: '');
 
             foreach ($report['rows'] as $row) {
-                fputcsv($handle, [
+                fputcsv($handle, array_map($this->neutraliseCsvFormula(...), [
                     $row['instructor_name'],
                     $row['package_name'],
                     $row['type'],
@@ -575,12 +576,12 @@ class ReportController extends Controller
                     number_format($row['lesson_price_pence'] / 100, 2, '.', ''),
                     number_format($row['hourly_rate_pence'] / 100, 2, '.', ''),
                     $row['status_label'],
-                ]);
+                ]), escape: '');
             }
 
             fclose($handle);
         }, 'instructor-packages-'.CarbonImmutable::now()->format('Y-m-d').'.csv', [
-            'Content-Type' => 'text/csv',
+            'Content-Type' => 'text/csv; charset=UTF-8',
         ]);
     }
 
@@ -711,5 +712,18 @@ class ReportController extends Controller
                 'route' => route('reports.instructor-packages'),
             ],
         ];
+    }
+
+    /**
+     * Prefix free-text cells that a spreadsheet would run as a formula
+     * (= + - @, tab, CR) with an apostrophe. Numbers are left untouched.
+     */
+    private function neutraliseCsvFormula(string|int|float|null $value): string|int|float|null
+    {
+        if (! is_string($value) || $value === '' || is_numeric($value)) {
+            return $value;
+        }
+
+        return in_array($value[0], ['=', '+', '-', '@', "\t", "\r"], true) ? "'".$value : $value;
     }
 }
