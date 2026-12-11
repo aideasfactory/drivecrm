@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\Dashboard\GetDashboardDateRangeMetricsAction;
 use App\Actions\Dashboard\GetDashboardMetricsAction;
+use Carbon\CarbonImmutable;
 
 class DashboardService extends BaseService
 {
@@ -15,7 +17,8 @@ class DashboardService extends BaseService
     protected int $cacheTtl = 300;
 
     public function __construct(
-        protected GetDashboardMetricsAction $getDashboardMetrics
+        protected GetDashboardMetricsAction $getDashboardMetrics,
+        protected GetDashboardDateRangeMetricsAction $getDashboardDateRangeMetrics,
     ) {}
 
     public function getMetrics(): array
@@ -23,6 +26,17 @@ class DashboardService extends BaseService
         return $this->remember(
             $this->cacheKey('dashboard', 'global', 'metrics'),
             fn () => ($this->getDashboardMetrics)()
+        );
+    }
+
+    /**
+     * Date-range volume and revenue metrics, cached per date window.
+     */
+    public function getDateRangeMetrics(CarbonImmutable $start, CarbonImmutable $end): array
+    {
+        return $this->remember(
+            $this->cacheKey('dashboard', 'range-metrics', $start->toDateString(), $end->toDateString()),
+            fn () => ($this->getDashboardDateRangeMetrics)($start, $end)
         );
     }
 }
