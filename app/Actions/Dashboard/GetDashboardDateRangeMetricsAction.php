@@ -108,8 +108,10 @@ class GetDashboardDateRangeMetricsAction
             ->select([
                 'lp.amount_pence',
                 'lp.test_pass_guarantee_pence',
+                'lp.stripe_invoice_id',
                 'o.id as order_id',
                 'o.student_id',
+                'o.payment_mode',
                 'o.package_total_price_pence',
                 'o.booking_fee_pence',
                 'o.digital_fee_pence',
@@ -177,6 +179,8 @@ class GetDashboardDateRangeMetricsAction
         Collection $legacyUpfrontOrdersInRange,
     ): Collection {
         $ordersById = [];
+        $weeklyOrdersWithDirectCheckout = [];
+        $weeklyOrderIds = [];
 
         foreach ($paidPaymentsInRange as $row) {
             $orderId = (int) $row->order_id;
@@ -187,6 +191,14 @@ class GetDashboardDateRangeMetricsAction
                     'lessons_count' => (int) $row->lessons_count,
                     'includes_test_pass_guarantee' => (bool) $row->includes_test_pass_guarantee,
                 ];
+            }
+
+            if ($row->payment_mode === PaymentMode::WEEKLY->value) {
+                $weeklyOrderIds[$orderId] = true;
+
+                if ($row->stripe_invoice_id === null) {
+                    $weeklyOrdersWithDirectCheckout[$orderId] = true;
+                }
             }
         }
 
@@ -213,6 +225,31 @@ class GetDashboardDateRangeMetricsAction
 
             foreach (array_keys($orderIdsPaidBeforeStart) as $earlierOrderId) {
                 unset($ordersById[$earlierOrderId]);
+            }
+
+            // Exclude weekly bookings whose first payment was confirmed/paid via an
+            // alternative method — a later card instalment invoice is not a checkout.
+            $weeklyInvoiceOnlyOrderIds = array_values(array_filter(
+                array_keys($weeklyOrderIds),
+                fn (int $orderId): bool => isset($ordersById[$orderId]) && ! isset($weeklyOrdersWithDirectCheckout[$orderId]),
+            ));
+
+            if ($weeklyInvoiceOnlyOrderIds !== []) {
+                foreach (array_chunk($weeklyInvoiceOnlyOrderIds, 500) as $chunk) {
+                    $alternativeStartedOrderIds = DB::table('lesson_payments as lp')
+                        ->join('lessons as l', 'l.id', '=', 'lp.lesson_id')
+                        ->whereIn('l.order_id', $chunk)
+                        ->where(function ($query): void {
+                            $query->whereNotNull('lp.alternative_payment_confirmed_at')
+                                ->orWhere('lp.payment_method', LessonPaymentMethod::ALTERNATIVE->value);
+                        })
+                        ->distinct()
+                        ->pluck('l.order_id');
+
+                    foreach ($alternativeStartedOrderIds as $alternativeOrderId) {
+                        unset($ordersById[(int) $alternativeOrderId]);
+                    }
+                }
             }
         }
 
@@ -249,20 +286,60 @@ class GetDashboardDateRangeMetricsAction
         foreach ($studentIds->chunk(500) as $chunk) {
             $rows = DB::table('orders as o')
                 ->whereIn('o.student_id', $chunk->all())
-                ->whereIn('o.payment_mode', [PaymentMode::UPFRONT->value, PaymentMode::WEEKLY->value])
                 ->where(function ($query): void {
-                    $query->whereNotNull('o.stripe_payment_intent_id')
-                        ->orWhereExists(function ($sub): void {
-                            $sub->select(DB::raw(1))
-                                ->from('lessons as l')
-                                ->join('lesson_payments as lp', 'lp.lesson_id', '=', 'l.id')
-                                ->whereColumn('l.order_id', 'o.id')
-                                ->whereIn('lp.status', [PaymentStatus::PAID->value, PaymentStatus::REFUNDED->value])
-                                ->where(function ($methodQuery): void {
-                                    $methodQuery->whereNull('lp.payment_method')
-                                        ->orWhere('lp.payment_method', LessonPaymentMethod::CARD->value);
+                    $query->where(function ($upfront): void {
+                        $upfront->where('o.payment_mode', PaymentMode::UPFRONT->value)
+                            ->where(function ($paid): void {
+                                $paid->whereNotNull('o.stripe_payment_intent_id')
+                                    ->orWhereExists(function ($sub): void {
+                                        $sub->select(DB::raw(1))
+                                            ->from('lessons as l')
+                                            ->join('lesson_payments as lp', 'lp.lesson_id', '=', 'l.id')
+                                            ->whereColumn('l.order_id', 'o.id')
+                                            ->whereIn('lp.status', [PaymentStatus::PAID->value, PaymentStatus::REFUNDED->value])
+                                            ->where(function ($methodQuery): void {
+                                                $methodQuery->whereNull('lp.payment_method')
+                                                    ->orWhere('lp.payment_method', LessonPaymentMethod::CARD->value);
+                                            });
+                                    });
+                            });
+                    })->orWhere(function ($weekly): void {
+                        $weekly->where('o.payment_mode', PaymentMode::WEEKLY->value)
+                            ->whereExists(function ($sub): void {
+                                $sub->select(DB::raw(1))
+                                    ->from('lessons as l')
+                                    ->join('lesson_payments as lp', 'lp.lesson_id', '=', 'l.id')
+                                    ->whereColumn('l.order_id', 'o.id')
+                                    ->whereIn('lp.status', [PaymentStatus::PAID->value, PaymentStatus::REFUNDED->value])
+                                    ->where(function ($methodQuery): void {
+                                        $methodQuery->whereNull('lp.payment_method')
+                                            ->orWhere('lp.payment_method', LessonPaymentMethod::CARD->value);
+                                    });
+                            })
+                            ->where(function ($checkout): void {
+                                $checkout->whereExists(function ($directCheckout): void {
+                                    $directCheckout->select(DB::raw(1))
+                                        ->from('lessons as l')
+                                        ->join('lesson_payments as lp', 'lp.lesson_id', '=', 'l.id')
+                                        ->whereColumn('l.order_id', 'o.id')
+                                        ->whereIn('lp.status', [PaymentStatus::PAID->value, PaymentStatus::REFUNDED->value])
+                                        ->whereNull('lp.stripe_invoice_id')
+                                        ->where(function ($methodQuery): void {
+                                            $methodQuery->whereNull('lp.payment_method')
+                                                ->orWhere('lp.payment_method', LessonPaymentMethod::CARD->value);
+                                        });
+                                })->orWhereNotExists(function ($alternative): void {
+                                    $alternative->select(DB::raw(1))
+                                        ->from('lessons as l')
+                                        ->join('lesson_payments as lp', 'lp.lesson_id', '=', 'l.id')
+                                        ->whereColumn('l.order_id', 'o.id')
+                                        ->where(function ($altQuery): void {
+                                            $altQuery->whereNotNull('lp.alternative_payment_confirmed_at')
+                                                ->orWhere('lp.payment_method', LessonPaymentMethod::ALTERNATIVE->value);
+                                        });
                                 });
-                        });
+                            });
+                    });
                 })
                 ->select([
                     'o.id as order_id',
