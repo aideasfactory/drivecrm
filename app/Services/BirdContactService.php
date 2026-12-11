@@ -160,31 +160,36 @@ class BirdContactService extends BaseService
         $isPaid = $order !== null && in_array($order->status, [OrderStatus::ACTIVE, OrderStatus::COMPLETED], true);
 
         return array_filter([
-            // Select option IDs in Bird: option-1 = Yes, option-2 = No
-            'paymentTaken' => $isPaid ? 'option-1' : 'option-2',
-            // Select option IDs in Bird: option-1 = Weekly, option-2 = Monthly (unused), option-3 = Upfront
-            'paymentType' => match ($order?->payment_mode) {
-                PaymentMode::WEEKLY => 'option-1',
-                PaymentMode::UPFRONT => 'option-3',
+            $this->attribute('payment_taken') => $this->option('payment_taken', $isPaid ? 'yes' : 'no'),
+            $this->attribute('payment_type') => match ($order?->payment_mode) {
+                PaymentMode::WEEKLY => $this->option('payment_type', 'weekly'),
+                PaymentMode::UPFRONT => $this->option('payment_type', 'upfront'),
                 default => null,
             },
-            'bookingValue' => $order ? number_format($order->total_price_pence / 100, 2, '.', '') : null,
-            'alternativeBookingInfo' => $this->alternativeBookingInfo($step5),
-            'instructor' => $this->stringOrNull($instructor?->user?->name),
-            'dateOfFirstLesson' => $this->stringOrNull($step4['date'] ?? null),
-            'bookingUrl' => $this->bookingUrl($enquiry),
+            $this->attribute('booking_value') => $order ? number_format($order->total_price_pence / 100, 2, '.', '') : null,
+            $this->attribute('alternative_booking_info') => $this->alternativeBookingInfo($step5),
+            $this->attribute('instructor') => $this->stringOrNull($instructor?->user?->name),
+            $this->attribute('date_of_first_lesson') => $this->stringOrNull($step4['date'] ?? null),
+            $this->attribute('booking_url') => $this->bookingUrl($enquiry),
         ], fn ($value) => $value !== null);
     }
 
     /**
      * The learner's details when the booker is booking for someone else.
+     * Null (left alone in Bird) before step 5 is answered; an empty string
+     * once they say they are booking for themselves, so details from an
+     * earlier "someone else" answer are cleared.
      *
      * @param  array<string, mixed>  $step5
      */
     private function alternativeBookingInfo(array $step5): ?string
     {
-        if (! ($step5['booking_for_someone_else'] ?? false)) {
+        if ($step5 === []) {
             return null;
+        }
+
+        if (! ($step5['booking_for_someone_else'] ?? false)) {
+            return '';
         }
 
         $name = trim((string) ($step5['learner_first_name'] ?? '').' '.(string) ($step5['learner_last_name'] ?? ''));
@@ -246,20 +251,16 @@ class BirdContactService extends BaseService
         }
 
         $attributes = array_filter([
-            'firstName' => $firstName,
-            'lastName' => $lastName,
-            'postalCode' => $postalCode,
-            'instructorAvailability' => $instructorAvailability,
-            // "transmission1" is the select-type Transmission attribute in Bird;
-            // the bare "transmission" key belongs to a duplicate plain-text attribute.
-            'transmission1' => $transmission,
-            'subscribedEmail' => $marketingConsent,
-            'subscribedSms' => $marketingConsent,
-            // Bird validates attribute keys case-sensitively: "subscribedWhatsApp",
-            // not "subscribedWhatsapp" (verified against this workspace's schema).
-            'subscribedWhatsApp' => $marketingConsent,
-            'source' => $source,
-            'gclid' => $gclid,
+            $this->attribute('first_name') => $firstName,
+            $this->attribute('last_name') => $lastName,
+            $this->attribute('postal_code') => $postalCode,
+            $this->attribute('instructor_availability') => $instructorAvailability,
+            $this->attribute('transmission') => $transmission,
+            $this->attribute('subscribed_email') => $marketingConsent,
+            $this->attribute('subscribed_sms') => $marketingConsent,
+            $this->attribute('subscribed_whatsapp') => $marketingConsent,
+            $this->attribute('source') => $source,
+            $this->attribute('gclid') => $gclid,
         ], fn ($value) => $value !== null);
 
         $listId = $this->stringOrNull(config('services.bird.booking_list_id'));
@@ -274,10 +275,6 @@ class BirdContactService extends BaseService
     /**
      * Map the step-2 in-area flag onto the Bird "Instructor Availability" select.
      *
-     * The "instructorAvailability" attribute is a fixed Yes/No select whose
-     * option values are the labels themselves (case-sensitive), so we send
-     * "Yes" when the postcode is covered and "No" when it is not.
-     *
      * @param  array<string, mixed>  $step2
      */
     private function resolveInstructorAvailability(array $step2): ?string
@@ -286,26 +283,48 @@ class BirdContactService extends BaseService
             return null;
         }
 
-        return $step2['in_area'] ? 'Yes' : 'No';
+        return $this->option('instructor_availability', $step2['in_area'] ? 'yes' : 'no');
     }
 
     /**
-     * Map the step-1 transmission choice onto a Bird select option ID.
-     *
-     * The "transmission1" attribute is select-type; Bird's API validates the
-     * value against internal option IDs, not display labels. In this workspace:
-     * option-1 = Manual, option-2 = Automatic, option-3 = Either.
+     * Map the step-1 transmission choice (manual / automatic / both) onto a
+     * Bird select option ID.
      *
      * @param  array<string, mixed>  $step1
      */
     private function resolveTransmission(array $step1): ?string
     {
-        return match ($step1['transmission'] ?? null) {
-            'manual' => 'option-1',
-            'automatic' => 'option-2',
-            'both' => 'option-3',
-            default => null,
-        };
+        $transmission = $step1['transmission'] ?? null;
+
+        return is_string($transmission) ? config('bird.options.transmission.'.$transmission) : null;
+    }
+
+    /**
+     * The Bird attribute key for a field, from config/bird.php.
+     */
+    private function attribute(string $field): string
+    {
+        $key = config('bird.attributes.'.$field);
+
+        if (! is_string($key) || $key === '') {
+            throw new RuntimeException(sprintf('Bird attribute mapping "%s" is missing from config/bird.php.', $field));
+        }
+
+        return $key;
+    }
+
+    /**
+     * The Bird select option ID for a field's value, from config/bird.php.
+     */
+    private function option(string $field, string $value): string
+    {
+        $option = config('bird.options.'.$field.'.'.$value);
+
+        if (! is_string($option) || $option === '') {
+            throw new RuntimeException(sprintf('Bird option mapping "%s.%s" is missing from config/bird.php.', $field, $value));
+        }
+
+        return $option;
     }
 
     /**
