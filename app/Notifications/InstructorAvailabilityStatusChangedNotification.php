@@ -13,6 +13,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\HtmlString;
 
 /**
  * Tells Owners when an instructor switches between Available and Full so they
@@ -73,7 +74,8 @@ class InstructorAvailabilityStatusChangedNotification extends Notification imple
         }
 
         if ($this->newStatus === InstructorAvailabilityStatus::Full && filled($this->notes)) {
-            $message->line("**Notes:** {$this->notes}");
+            $escapedNotes = str_replace(["\r\n", "\r", "\n"], '<br>', e($this->notes));
+            $message->line(new HtmlString("<p><strong>Notes:</strong> {$escapedNotes}</p>"));
         }
 
         $message->line("**Changed at:** {$when}");
