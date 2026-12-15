@@ -74,7 +74,7 @@ class InstructorAvailabilityStatusChangedNotification extends Notification imple
         }
 
         if ($this->newStatus === InstructorAvailabilityStatus::Full && filled($this->notes)) {
-            $escapedNotes = str_replace(["\r\n", "\r", "\n"], '<br>', e($this->notes));
+            $escapedNotes = str_replace(["\r\n", "\r", "\n"], "<br>\n", e($this->notes));
             $message->line(new HtmlString("<p><strong>Notes:</strong> {$escapedNotes}</p>"));
         }
 
