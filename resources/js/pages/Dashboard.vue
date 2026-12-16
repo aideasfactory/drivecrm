@@ -26,6 +26,10 @@ import {
     Trophy,
 } from 'lucide-vue-next';
 import { computed } from 'vue';
+import DateRangeMetricsSection, {
+    type DateRangeFilter,
+    type DateRangeMetrics,
+} from '@/components/dashboard/DateRangeMetricsSection.vue';
 
 interface Kpi {
     label: string;
@@ -83,7 +87,11 @@ interface Metrics {
     latestUsers: UserRow[];
 }
 
-const props = defineProps<{ metrics: Metrics }>();
+const props = defineProps<{
+    metrics: Metrics;
+    dateRange: DateRangeFilter;
+    rangeMetrics: DateRangeMetrics;
+}>();
 
 const breadcrumbs: BreadcrumbItem[] = [{ title: 'Dashboard', href: dashboard().url }];
 
@@ -191,6 +199,12 @@ const roleVariant = (role: string): 'default' | 'secondary' | 'outline' => {
 
     <AppLayout :breadcrumbs="breadcrumbs">
         <div class="flex h-full flex-1 flex-col gap-6 p-4">
+            <!-- Date range filtered metrics -->
+            <DateRangeMetricsSection
+                :date-range="dateRange"
+                :range-metrics="rangeMetrics"
+            />
+
             <!-- KPI cards -->
             <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
                 <Card v-for="kpi in orderedKpis" :key="kpi.key">
