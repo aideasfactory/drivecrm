@@ -9,6 +9,7 @@ use App\Actions\Student\Order\CreateDraftCalendarItemsAction;
 use App\Enums\CalendarItemStatus;
 use App\Enums\PaymentStatus;
 use App\Models\CalendarItem;
+use App\Models\Instructor;
 use App\Models\Lesson;
 use App\Models\LessonPayment;
 use App\Models\User;
@@ -36,13 +37,18 @@ class RebookBankedLessonAction
      * Open availability the lesson lands on is taken over, as when a lesson
      * is moved.
      *
+     * The lesson goes into the given instructor's diary (the lesson's own
+     * instructor when none is given) and is handed to that instructor, so it
+     * shows on their calendar and they sign it off. A lesson banked by a
+     * previous instructor is rebooked with the pupil's current one this way.
+     *
      * The price and payment are untouched. A weekly lesson still owed is due
      * relative to its new time, so `lessons:send-invoices` invoices it as
      * normal before the lesson.
      *
      * @throws ValidationException When the lesson isn't banked or the time isn't free
      */
-    public function __invoke(Lesson $lesson, string $date, string $startTime, string $endTime, User $actor): Lesson
+    public function __invoke(Lesson $lesson, string $date, string $startTime, string $endTime, User $actor, ?Instructor $instructor = null): Lesson
     {
         $lesson->loadMissing(['order.student.user', 'order.instructor.user', 'lessonPayment']);
 
@@ -54,7 +60,9 @@ class RebookBankedLessonAction
             ]);
         }
 
-        if (! $lesson->instructor_id) {
+        $instructorId = $instructor?->id ?? $lesson->instructor_id;
+
+        if (! $instructorId) {
             throw ValidationException::withMessages([
                 'lesson' => 'This lesson has no instructor to rebook it with.',
             ]);
@@ -62,7 +70,7 @@ class RebookBankedLessonAction
 
         $date = Carbon::parse($date)->format('Y-m-d');
 
-        DB::transaction(function () use ($lesson, $order, $date, $startTime, $endTime): void {
+        DB::transaction(function () use ($lesson, $order, $instructorId, $date, $startTime, $endTime): void {
             $lockedLesson = Lesson::query()->whereKey($lesson->id)->lockForUpdate()->first();
 
             if (! $lockedLesson?->isBanked()) {
@@ -71,7 +79,13 @@ class RebookBankedLessonAction
                 ]);
             }
 
-            [$calendarItemId] = ($this->createDraftCalendarItems)($lesson->instructor_id, $date, $startTime, $endTime, 1);
+            if ($lockedLesson->instructor_id !== $lesson->instructor_id) {
+                throw ValidationException::withMessages([
+                    'lesson' => 'This lesson has just moved to another instructor. Refresh to see it.',
+                ]);
+            }
+
+            [$calendarItemId] = ($this->createDraftCalendarItems)($instructorId, $date, $startTime, $endTime, 1);
 
             $calendarItem = CalendarItem::query()->with('travelItem')->findOrFail($calendarItemId);
 
@@ -85,6 +99,7 @@ class RebookBankedLessonAction
             $this->consumeOverlappedAvailability($calendarItem, $startTime, $endTime);
 
             $lesson->forceFill([
+                'instructor_id' => $instructorId,
                 'calendar_item_id' => $calendarItem->id,
                 'date' => $date,
                 'start_time' => $startTime,
@@ -103,7 +118,7 @@ class RebookBankedLessonAction
             }
         });
 
-        $lesson->refresh();
+        $lesson->refresh()->load('instructor.user');
 
         if ($order->student_id) {
             ($this->recalculateStudentLessonNumbers)($order->student_id);
@@ -177,7 +192,7 @@ class RebookBankedLessonAction
         $student->user?->notify(new BankedLessonRebookedNotification(
             $lesson,
             $student,
-            $order?->instructor,
+            $lesson->instructor ?? $order?->instructor,
             $order?->package_name ?? 'lesson',
         ));
     }
