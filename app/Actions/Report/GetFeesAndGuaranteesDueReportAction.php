@@ -214,7 +214,33 @@ class GetFeesAndGuaranteesDueReportAction
             ])
             ->get();
 
-        return $payments->map(function (LessonPayment $payment): array {
+        $firstPaymentIdByPendingOrder = $payments
+            ->filter(fn (LessonPayment $payment): bool => $payment->lesson->order->isPending())
+            ->groupBy(fn (LessonPayment $payment): int => $payment->lesson->order->id)
+            ->map(function (Collection $orderPayments): int {
+                /** @var LessonPayment $first */
+                $first = $orderPayments->sort(function (LessonPayment $a, LessonPayment $b): int {
+                    $dateA = $a->lesson->date?->format('Y-m-d') ?? '9999-12-31';
+                    $dateB = $b->lesson->date?->format('Y-m-d') ?? '9999-12-31';
+
+                    if ($dateA !== $dateB) {
+                        return $dateA <=> $dateB;
+                    }
+
+                    $timeA = (string) ($a->lesson->start_time ?? '');
+                    $timeB = (string) ($b->lesson->start_time ?? '');
+
+                    if ($timeA !== $timeB) {
+                        return $timeA <=> $timeB;
+                    }
+
+                    return $a->id <=> $b->id;
+                })->first();
+
+                return $first->id;
+            });
+
+        return $payments->map(function (LessonPayment $payment) use ($firstPaymentIdByPendingOrder): array {
             $lesson = $payment->lesson;
             $order = $lesson->order;
             $student = $order->student;
@@ -232,6 +258,11 @@ class GetFeesAndGuaranteesDueReportAction
             $feesAndGuaranteePence = $bookingFeePence + $digitalFeePence + $guaranteePence;
             $lessonPence = (int) ($breakdown['lesson'] ?? 0);
             $isPending = $order->isPending();
+            $isFirstPendingPayment = $isPending
+                && $firstPaymentIdByPendingOrder->get($order->id) === $payment->id;
+            $dueDate = $isFirstPendingPayment && $order->payment_hold_expires_at !== null
+                ? $order->payment_hold_expires_at->timezone('Europe/London')->format('Y-m-d')
+                : ($payment->due_date?->format('Y-m-d') ?? $lesson->date?->format('Y-m-d'));
 
             return [
                 'row_key' => 'payment-'.$payment->id,
@@ -249,7 +280,7 @@ class GetFeesAndGuaranteesDueReportAction
                 'payment_mode_label' => 'Weekly',
                 'booking_status' => $isPending ? 'pending' : 'active',
                 'booking_status_label' => $isPending ? 'Awaiting first payment' : 'Active booking',
-                'due_date' => $payment->due_date?->format('Y-m-d') ?? $lesson->date?->format('Y-m-d'),
+                'due_date' => $dueDate,
                 'lesson_date' => $lesson->date?->format('Y-m-d'),
                 'booking_fee_pence' => $bookingFeePence,
                 'digital_fee_pence' => $digitalFeePence,
