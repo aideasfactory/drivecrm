@@ -112,7 +112,7 @@ class RebookBankedLessonAction
             }
         });
 
-        $lesson->refresh();
+        $lesson->refresh()->load('instructor.user');
 
         if ($order->student_id) {
             ($this->recalculateStudentLessonNumbers)($order->student_id);

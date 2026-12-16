@@ -185,6 +185,7 @@ class BankLessonsAction
 
         $futureSiblings = Lesson::query()
             ->where('order_id', $anchorLesson->order_id)
+            ->where('instructor_id', $anchorLesson->instructor_id)
             ->where('id', '!=', $anchorLesson->id)
             ->where('date', '>', $anchorLesson->date->format('Y-m-d'))
             ->where('status', LessonStatus::PENDING)
