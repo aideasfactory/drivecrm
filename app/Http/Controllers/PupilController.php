@@ -755,6 +755,7 @@ class PupilController extends Controller
             $request->validated('start_time'),
             $request->validated('end_time'),
             $request->user(),
+            $student->instructor,
         );
 
         return response()->json([

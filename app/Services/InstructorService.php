@@ -588,11 +588,12 @@ class InstructorService extends BaseService
     }
 
     /**
-     * Put a banked lesson back in the diary at a new date and time.
+     * Put a banked lesson back in the diary at a new date and time, in the
+     * given instructor's diary (the lesson's own instructor when none is given).
      */
-    public function rebookBankedLesson(Lesson $lesson, string $date, string $startTime, string $endTime, User $actor): Lesson
+    public function rebookBankedLesson(Lesson $lesson, string $date, string $startTime, string $endTime, User $actor, ?Instructor $instructor = null): Lesson
     {
-        return ($this->rebookBankedLesson)($lesson, $date, $startTime, $endTime, $actor);
+        return ($this->rebookBankedLesson)($lesson, $date, $startTime, $endTime, $actor, $instructor);
     }
 
     /**

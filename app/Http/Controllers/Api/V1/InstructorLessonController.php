@@ -12,6 +12,7 @@ use App\Http\Requests\Api\V1\StoreLessonDeletionRequest;
 use App\Http\Resources\V1\BankedLessonResource;
 use App\Http\Resources\V1\InstructorDayLessonCollection;
 use App\Http\Resources\V1\LessonDeletionRequestResource;
+use App\Models\Instructor;
 use App\Models\Lesson;
 use App\Models\Order;
 use App\Services\InstructorService;
@@ -39,7 +40,7 @@ class InstructorLessonController extends Controller
             ]);
         }
 
-        $instructor = $request->user()->instructor;
+        $instructor = $this->authenticatedInstructor($request);
 
         $lessons = $this->instructorService->getDayLessons($instructor, $date);
 
@@ -52,7 +53,7 @@ class InstructorLessonController extends Controller
      */
     public function range(GetInstructorLessonsRangeRequest $request): InstructorDayLessonCollection
     {
-        $instructor = $request->user()->instructor;
+        $instructor = $this->authenticatedInstructor($request);
 
         $lessons = $this->instructorService->getLessonsInRange(
             $instructor,
@@ -68,7 +69,7 @@ class InstructorLessonController extends Controller
      */
     public function notifyOnWay(Request $request, Lesson $lesson): JsonResponse
     {
-        $instructor = $request->user()->instructor;
+        $instructor = $this->authenticatedInstructor($request);
 
         abort_unless($lesson->instructor_id === $instructor->id, 403, 'This lesson does not belong to you.');
 
@@ -84,7 +85,7 @@ class InstructorLessonController extends Controller
      */
     public function notifyArrived(Request $request, Lesson $lesson): JsonResponse
     {
-        $instructor = $request->user()->instructor;
+        $instructor = $this->authenticatedInstructor($request);
 
         abort_unless($lesson->instructor_id === $instructor->id, 403, 'This lesson does not belong to you.');
 
@@ -100,7 +101,7 @@ class InstructorLessonController extends Controller
      */
     public function updateMileage(Request $request, Lesson $lesson): JsonResponse
     {
-        $instructor = $request->user()->instructor;
+        $instructor = $this->authenticatedInstructor($request);
 
         abort_unless($lesson->instructor_id === $instructor->id, 403, 'This lesson does not belong to you.');
 
@@ -122,7 +123,7 @@ class InstructorLessonController extends Controller
      */
     public function banked(Request $request): AnonymousResourceCollection
     {
-        $lessons = $this->instructorService->getBankedLessons($request->user()->instructor);
+        $lessons = $this->instructorService->getBankedLessons($this->authenticatedInstructor($request));
 
         return BankedLessonResource::collection($lessons);
     }
@@ -132,7 +133,7 @@ class InstructorLessonController extends Controller
      */
     public function rebook(RebookBankedLessonRequest $request, Lesson $lesson): JsonResponse
     {
-        $instructor = $request->user()->instructor;
+        $instructor = $this->authenticatedInstructor($request);
 
         abort_unless($lesson->instructor_id === $instructor->id, 403, 'This lesson does not belong to you.');
 
@@ -160,7 +161,7 @@ class InstructorLessonController extends Controller
      */
     public function cancelBanked(CancelBankedLessonRequest $request, Lesson $lesson): JsonResponse
     {
-        $instructor = $request->user()->instructor;
+        $instructor = $this->authenticatedInstructor($request);
 
         abort_unless($lesson->instructor_id === $instructor->id, 403, 'This lesson does not belong to you.');
 
@@ -233,5 +234,19 @@ class InstructorLessonController extends Controller
         }
 
         return response()->json(['message' => 'Deletion request cancelled.']);
+    }
+
+    /**
+     * The signed-in user's instructor profile. A user without one (a pupil,
+     * an owner, or an instructor login whose profile is missing) is refused
+     * with a 403 instead of failing with a server error.
+     */
+    protected function authenticatedInstructor(Request $request): Instructor
+    {
+        $instructor = $request->user()?->instructor;
+
+        abort_if($instructor === null, 403, 'Instructor profile not found.');
+
+        return $instructor;
     }
 }
