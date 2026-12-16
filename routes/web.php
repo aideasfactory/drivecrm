@@ -495,8 +495,7 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
         ->name('reports.gift-vouchers');
     Route::get('/reports/gift-vouchers/export', [ReportController::class, 'exportGiftVouchers'])
         ->name('reports.gift-vouchers.export');
-    });
-      Route::middleware([EnsureOwner::class])->group(function () {
+    Route::middleware([EnsureOwner::class])->group(function () {
         Route::get('/reports/instructor-packages', [ReportController::class, 'instructorPackages'])
             ->name('reports.instructor-packages');
         Route::get('/reports/instructor-packages/export', [ReportController::class, 'exportInstructorPackages'])
