@@ -34,6 +34,7 @@ use App\Http\Requests\AdminResetPasswordRequest;
 use App\Http\Requests\BankLessonsRequest;
 use App\Http\Requests\ExportInstructorsRequest;
 use App\Http\Requests\FillAvailableSlotsRequest;
+use App\Http\Requests\FilterInstructorsRequest;
 use App\Http\Requests\ImportInstructorsCsvRequest;
 use App\Http\Requests\ImportLocationsCsvRequest;
 use App\Http\Requests\MarkPayoutPaidRequest;
@@ -95,10 +96,23 @@ class InstructorController extends Controller
     /**
      * Display the instructors index page.
      */
-    public function index(): Response
+    public function index(FilterInstructorsRequest $request): Response
     {
+        $filters = $request->filters();
+        $instructors = $this->getInstructorList->paginate($filters);
+
         return Inertia::render('Instructors/Index', [
-            'instructors' => ($this->getInstructorList)(),
+            'instructors' => $instructors->items(),
+            'pagination' => [
+                'current_page' => $instructors->currentPage(),
+                'last_page' => $instructors->lastPage(),
+                'total' => $instructors->total(),
+                'from' => $instructors->firstItem(),
+                'to' => $instructors->lastItem(),
+                'prev_page_url' => $instructors->previousPageUrl(),
+                'next_page_url' => $instructors->nextPageUrl(),
+            ],
+            'filters' => $filters,
             'formOptions' => $this->instructorFormOptions(),
             'lowAvailability' => ($this->getLowAvailabilitySettings)(),
         ]);

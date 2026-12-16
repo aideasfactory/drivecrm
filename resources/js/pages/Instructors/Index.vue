@@ -2,7 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import { Head, router } from '@inertiajs/vue3'
 import AppLayout from '@/layouts/AppLayout.vue'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import {
@@ -15,22 +15,28 @@ import {
 } from '@/components/ui/table'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
-import { Search, Plus, Download, FileUp, X, ArrowUpDown, ArrowUp, ArrowDown, Mail, UserCheck, CreditCard, CalendarCheck } from 'lucide-vue-next'
+import {
+    Search,
+    Plus,
+    Download,
+    FileUp,
+    X,
+    ArrowUpDown,
+    ArrowUp,
+    ArrowDown,
+    Mail,
+    UserCheck,
+    CreditCard,
+    CalendarCheck,
+    ChevronLeft,
+    ChevronRight,
+} from 'lucide-vue-next'
 import type { Instructor, InstructorFormOptions, LowAvailabilitySettings } from '@/types/instructor'
 import AddInstructorSheet from '@/components/Instructors/AddInstructorSheet.vue'
 import CsvImportSheet from '@/components/CsvImportSheet.vue'
 import { useRole } from '@/composables/useRole'
 import { exportCsv } from '@/actions/App/Http/Controllers/InstructorController'
-
-interface Props {
-    instructors: Instructor[]
-    formOptions: InstructorFormOptions
-    lowAvailability: LowAvailabilitySettings
-}
-
-const props = defineProps<Props>()
-
-const { isOwner } = useRole()
+import { index as instructorsIndex } from '@/routes/instructors'
 
 type SetupFilter = '' | 'complete' | 'incomplete'
 type OnboardingEmailFilter = '' | 'sent' | 'not_sent'
@@ -43,7 +49,18 @@ type AvailabilityStatusFilter = '' | 'available' | 'full'
 type SlotsSort = '' | 'asc' | 'desc'
 type AvailabilitySort = '' | 'asc' | 'desc'
 
+interface Pagination {
+    current_page: number
+    last_page: number
+    total: number
+    from: number | null
+    to: number | null
+    prev_page_url: string | null
+    next_page_url: string | null
+}
+
 interface Filters {
+    search: string
     setup: SetupFilter
     onboarding_email: OnboardingEmailFilter
     signed_up: SignedUpFilter
@@ -52,26 +69,21 @@ interface Filters {
     low_availability: LowAvailabilityFilter
     needs_leads: NeedsLeadsFilter
     availability_status: AvailabilityStatusFilter
+    sort_slots: SlotsSort
+    sort_availability: AvailabilitySort
 }
 
-// Filters live in the page address so a chase list can be bookmarked or shared.
-const initialQuery = new URLSearchParams(window.location.search)
-const fromQuery = <T extends string>(key: string, allowed: T[]): T | '' => {
-    const value = initialQuery.get(key) as T | null
-    return value && allowed.includes(value) ? value : ''
+interface Props {
+    instructors: Instructor[]
+    pagination: Pagination
+    filters: Filters
+    formOptions: InstructorFormOptions
+    lowAvailability: LowAvailabilitySettings
 }
 
-const searchQuery = ref(initialQuery.get('search') ?? '')
-const setupFilter = ref<SetupFilter>(fromQuery('setup', ['complete', 'incomplete']))
-const onboardingEmailFilter = ref<OnboardingEmailFilter>(fromQuery('onboarding_email', ['sent', 'not_sent']))
-const signedUpFilter = ref<SignedUpFilter>(fromQuery('signed_up', ['signed_up', 'not_signed_up']))
-const stripeFilter = ref<StripeFilter>(fromQuery('stripe', ['connected', 'not_connected']))
-const availabilityFilter = ref<AvailabilityFilter>(fromQuery('availability', ['added', 'not_added']))
-const lowAvailabilityFilter = ref<LowAvailabilityFilter>(fromQuery('low_availability', ['low', 'not_low']))
-const needsLeadsFilter = ref<NeedsLeadsFilter>(fromQuery('needs_leads', ['yes', 'no']))
-const availabilityStatusFilter = ref<AvailabilityStatusFilter>(fromQuery('availability_status', ['available', 'full']))
-const slotsSort = ref<SlotsSort>(fromQuery('sort_slots', ['asc', 'desc']))
-const availabilitySort = ref<AvailabilitySort>(fromQuery('sort_availability', ['asc', 'desc']))
+const props = defineProps<Props>()
+
+const { isOwner } = useRole()
 
 const filterSelectClass =
     'h-9 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring'
@@ -88,79 +100,61 @@ const handleCsvImported = () => {
     router.reload()
 }
 
-const matchesFilter = (value: boolean, filter: string, yes: string) =>
-    filter === '' || value === (filter === yes)
+const searchQuery = ref(props.filters.search ?? '')
+let searchDebounce: ReturnType<typeof setTimeout> | undefined
 
-/** All three setup steps done (same rule as GetInstructorListAction's `setup_complete`). */
-const isSetupComplete = (instructor: Instructor) =>
-    instructor.onboarding_email_sent && instructor.stripe_connected && instructor.availability_added
+watch(
+    () => props.filters.search,
+    (value) => {
+        if ((value ?? '') !== searchQuery.value.trim()) {
+            searchQuery.value = value ?? ''
+        }
+    },
+)
 
-const currentFilters = computed<Filters>(() => ({
-    setup: setupFilter.value,
-    onboarding_email: onboardingEmailFilter.value,
-    signed_up: signedUpFilter.value,
-    stripe: stripeFilter.value,
-    availability: availabilityFilter.value,
-    low_availability: lowAvailabilityFilter.value,
-    needs_leads: needsLeadsFilter.value,
-    availability_status: availabilityStatusFilter.value,
-}))
+const applyFilters = (changes: Partial<Filters> = {}) => {
+    clearTimeout(searchDebounce)
 
-// Mirrors GetInstructorListAction::applyFilters so the CSV export matches the list on screen.
-// Every filter must match (AND); `setup: incomplete` means missing any of the three steps.
-const matches = (instructor: Instructor, filters: Filters) => {
-    const query = searchQuery.value.trim().toLowerCase()
-
-    return (
-        (query === '' ||
-            instructor.name.toLowerCase().includes(query) ||
-            instructor.email.toLowerCase().includes(query)) &&
-        matchesFilter(isSetupComplete(instructor), filters.setup, 'complete') &&
-        matchesFilter(instructor.onboarding_email_sent, filters.onboarding_email, 'sent') &&
-        matchesFilter(instructor.signed_up, filters.signed_up, 'signed_up') &&
-        matchesFilter(instructor.stripe_connected, filters.stripe, 'connected') &&
-        matchesFilter(instructor.availability_added, filters.availability, 'added') &&
-        matchesFilter(instructor.low_availability, filters.low_availability, 'low') &&
-        matchesFilter(instructor.needs_leads, filters.needs_leads, 'yes') &&
-        (filters.availability_status === '' || instructor.availability_status === filters.availability_status)
-    )
-}
-
-const filteredInstructors = computed(() => {
-    const rows = props.instructors.filter((instructor) => matches(instructor, currentFilters.value))
-
-    if (availabilitySort.value !== '') {
-        const direction = availabilitySort.value === 'asc' ? 1 : -1
-
-        return [...rows].sort((a, b) => {
-            if (availabilitySort.value === 'desc' && a.needs_leads !== b.needs_leads) {
-                return a.needs_leads ? -1 : 1
-            }
-
-            const rateDiff = (a.availability_rate - b.availability_rate) * direction
-            if (rateDiff !== 0) {
-                return rateDiff
-            }
-
-            return (a.open_slots_4_weeks - b.open_slots_4_weeks) * direction
-        })
+    const next: Filters = {
+        ...props.filters,
+        search: searchQuery.value.trim(),
+        ...changes,
     }
 
-    const direction = slotsSort.value === 'asc' ? 1 : slotsSort.value === 'desc' ? -1 : 0
+    const query: Record<string, string> = {}
 
-    return direction === 0
-        ? rows
-        : [...rows].sort((a, b) => (a.total_available_slots - b.total_available_slots) * direction)
+    for (const [key, value] of Object.entries(next)) {
+        if (value) query[key] = value
+    }
+
+    router.get(instructorsIndex.url({ query }), {}, { preserveScroll: true, preserveState: true })
+}
+
+watch(searchQuery, () => {
+    clearTimeout(searchDebounce)
+    searchDebounce = setTimeout(() => {
+        if ((props.filters.search ?? '') === searchQuery.value.trim()) {
+            return
+        }
+
+        applyFilters({ search: searchQuery.value.trim() })
+    }, 400)
 })
 
 const toggleSlotsSort = () => {
-    availabilitySort.value = ''
-    slotsSort.value = slotsSort.value === '' ? 'asc' : slotsSort.value === 'asc' ? 'desc' : ''
+    const next: SlotsSort =
+        props.filters.sort_slots === '' ? 'asc' : props.filters.sort_slots === 'asc' ? 'desc' : ''
+    applyFilters({ sort_slots: next, sort_availability: '' })
 }
 
 const toggleAvailabilitySort = () => {
-    slotsSort.value = ''
-    availabilitySort.value = availabilitySort.value === '' ? 'desc' : availabilitySort.value === 'desc' ? 'asc' : ''
+    const next: AvailabilitySort =
+        props.filters.sort_availability === ''
+            ? 'desc'
+            : props.filters.sort_availability === 'desc'
+              ? 'asc'
+              : ''
+    applyFilters({ sort_availability: next, sort_slots: '' })
 }
 
 const availabilityTitle = (instructor: Instructor) =>
@@ -177,56 +171,54 @@ const slotsTitle = (instructor: Instructor) =>
         .map((slots, week) => `Week ${week + 1}: ${slots} slot${slots === 1 ? '' : 's'}`)
         .join('\n')
 
-/** How many instructors an option would show, given the search and the other filters. */
-const optionCount = <K extends keyof Filters>(key: K, value: Filters[K]) =>
-    props.instructors.filter((instructor) =>
-        matches(instructor, { ...currentFilters.value, [key]: value }),
-    ).length
-
 const hasActiveFilters = computed(
     () =>
         searchQuery.value.trim() !== '' ||
-        Object.values(currentFilters.value).some((value) => value !== ''),
+        props.filters.setup !== '' ||
+        props.filters.onboarding_email !== '' ||
+        props.filters.signed_up !== '' ||
+        props.filters.stripe !== '' ||
+        props.filters.availability !== '' ||
+        props.filters.low_availability !== '' ||
+        props.filters.needs_leads !== '' ||
+        props.filters.availability_status !== '',
 )
 
 const clearFilters = () => {
     searchQuery.value = ''
-    setupFilter.value = ''
-    onboardingEmailFilter.value = ''
-    signedUpFilter.value = ''
-    stripeFilter.value = ''
-    availabilityFilter.value = ''
-    lowAvailabilityFilter.value = ''
-    needsLeadsFilter.value = ''
-    availabilityStatusFilter.value = ''
+    applyFilters({
+        search: '',
+        setup: '',
+        onboarding_email: '',
+        signed_up: '',
+        stripe: '',
+        availability: '',
+        low_availability: '',
+        needs_leads: '',
+        availability_status: '',
+    })
 }
 
-const filterQuery = computed(() => {
+const exportUrl = computed(() => {
     const query: Record<string, string> = {}
-    const search = searchQuery.value.trim()
 
-    if (search !== '') query.search = search
+    if (props.filters.search) query.search = props.filters.search
+    if (props.filters.setup) query.setup = props.filters.setup
+    if (props.filters.onboarding_email) query.onboarding_email = props.filters.onboarding_email
+    if (props.filters.signed_up) query.signed_up = props.filters.signed_up
+    if (props.filters.stripe) query.stripe = props.filters.stripe
+    if (props.filters.availability) query.availability = props.filters.availability
+    if (props.filters.low_availability) query.low_availability = props.filters.low_availability
+    if (props.filters.needs_leads) query.needs_leads = props.filters.needs_leads
+    if (props.filters.availability_status) query.availability_status = props.filters.availability_status
 
-    for (const [key, value] of Object.entries(currentFilters.value)) {
-        if (value) query[key] = value
-    }
-
-    return query
+    return exportCsv.url({ query })
 })
 
-watch([filterQuery, slotsSort, availabilitySort], ([query, sortSlots, sortAvailability]) => {
-    const merged: Record<string, string> = { ...query }
-    if (sortSlots) merged.sort_slots = sortSlots
-    if (sortAvailability) merged.sort_availability = sortAvailability
-    const params = new URLSearchParams(merged).toString()
-    window.history.replaceState(
-        window.history.state,
-        '',
-        `${window.location.pathname}${params ? `?${params}` : ''}`,
-    )
-})
-
-const exportUrl = computed(() => exportCsv.url({ query: filterQuery.value }))
+const goToPage = (url: string | null) => {
+    if (!url) return
+    router.visit(url, { preserveScroll: true, preserveState: true })
+}
 
 const formatShortDate = (date: string) =>
     new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
@@ -330,76 +322,84 @@ const breadcrumbs = [{ title: 'Instructors' }]
                         />
                     </div>
                     <select
-                        v-model="setupFilter"
+                        :value="props.filters.setup"
                         aria-label="Filter by setup"
                         :class="filterSelectClass"
+                        @change="applyFilters({ setup: ($event.target as HTMLSelectElement).value as SetupFilter })"
                     >
-                        <option value="">Setup: All ({{ optionCount('setup', '') }})</option>
-                        <option value="incomplete">Setup: Incomplete ({{ optionCount('setup', 'incomplete') }})</option>
-                        <option value="complete">Setup: Complete ({{ optionCount('setup', 'complete') }})</option>
+                        <option value="">Setup: All</option>
+                        <option value="incomplete">Setup: Incomplete</option>
+                        <option value="complete">Setup: Complete</option>
                     </select>
                     <select
-                        v-model="onboardingEmailFilter"
+                        :value="props.filters.onboarding_email"
                         aria-label="Filter by onboarding email"
                         :class="filterSelectClass"
+                        @change="applyFilters({ onboarding_email: ($event.target as HTMLSelectElement).value as OnboardingEmailFilter })"
                     >
-                        <option value="">Onboarding email: All ({{ optionCount('onboarding_email', '') }})</option>
-                        <option value="sent">Onboarding email: Sent ({{ optionCount('onboarding_email', 'sent') }})</option>
-                        <option value="not_sent">Onboarding email: Not sent ({{ optionCount('onboarding_email', 'not_sent') }})</option>
+                        <option value="">Onboarding email: All</option>
+                        <option value="sent">Onboarding email: Sent</option>
+                        <option value="not_sent">Onboarding email: Not sent</option>
                     </select>
                     <select
-                        v-model="signedUpFilter"
+                        :value="props.filters.signed_up"
                         aria-label="Filter by sign-up"
                         :class="filterSelectClass"
+                        @change="applyFilters({ signed_up: ($event.target as HTMLSelectElement).value as SignedUpFilter })"
                     >
-                        <option value="">Signed up: All ({{ optionCount('signed_up', '') }})</option>
-                        <option value="signed_up">Signed up: Yes ({{ optionCount('signed_up', 'signed_up') }})</option>
-                        <option value="not_signed_up">Signed up: No ({{ optionCount('signed_up', 'not_signed_up') }})</option>
+                        <option value="">Signed up: All</option>
+                        <option value="signed_up">Signed up: Yes</option>
+                        <option value="not_signed_up">Signed up: No</option>
                     </select>
                     <select
-                        v-model="stripeFilter"
+                        :value="props.filters.stripe"
                         aria-label="Filter by Stripe connection"
                         :class="filterSelectClass"
+                        @change="applyFilters({ stripe: ($event.target as HTMLSelectElement).value as StripeFilter })"
                     >
-                        <option value="">Stripe: All ({{ optionCount('stripe', '') }})</option>
-                        <option value="connected">Stripe: Connected ({{ optionCount('stripe', 'connected') }})</option>
-                        <option value="not_connected">Stripe: Not connected ({{ optionCount('stripe', 'not_connected') }})</option>
+                        <option value="">Stripe: All</option>
+                        <option value="connected">Stripe: Connected</option>
+                        <option value="not_connected">Stripe: Not connected</option>
                     </select>
                     <select
-                        v-model="availabilityFilter"
+                        :value="props.filters.availability"
                         aria-label="Filter by availability"
                         :class="filterSelectClass"
+                        @change="applyFilters({ availability: ($event.target as HTMLSelectElement).value as AvailabilityFilter })"
                     >
-                        <option value="">Availability: All ({{ optionCount('availability', '') }})</option>
-                        <option value="added">Availability: Added ({{ optionCount('availability', 'added') }})</option>
-                        <option value="not_added">Availability: Not added ({{ optionCount('availability', 'not_added') }})</option>
+                        <option value="">Availability: All</option>
+                        <option value="added">Availability: Added</option>
+                        <option value="not_added">Availability: Not added</option>
                     </select>
                     <select
-                        v-model="lowAvailabilityFilter"
+                        :value="props.filters.low_availability"
                         aria-label="Filter by low availability"
                         :class="filterSelectClass"
+                        @change="applyFilters({ low_availability: ($event.target as HTMLSelectElement).value as LowAvailabilityFilter })"
                     >
-                        <option value="">Low availability: All ({{ optionCount('low_availability', '') }})</option>
-                        <option value="low">Low availability: Yes ({{ optionCount('low_availability', 'low') }})</option>
-                        <option value="not_low">Low availability: No ({{ optionCount('low_availability', 'not_low') }})</option>
+                        <option value="">Low availability: All</option>
+                        <option value="low">Low availability: Yes</option>
+                        <option value="not_low">Low availability: No</option>
                     </select>
                     <select
-                        v-model="needsLeadsFilter"
+                        :value="props.filters.needs_leads"
                         aria-label="Filter by needs leads"
                         :class="filterSelectClass"
+                        @change="applyFilters({ needs_leads: ($event.target as HTMLSelectElement).value as NeedsLeadsFilter })"
                     >
-                        <option value="">Needs leads: All ({{ optionCount('needs_leads', '') }})</option>
-                        <option value="yes">Needs leads: Yes ({{ optionCount('needs_leads', 'yes') }})</option>
-                        <option value="no">Needs leads: No ({{ optionCount('needs_leads', 'no') }})</option>
+                        <option value="">Needs leads: All</option>
+                        <option value="yes">Needs leads: Yes</option>
+                        <option value="no">Needs leads: No</option>
                     </select>
                     <select
-                        v-model="availabilityStatusFilter"
+                        :value="props.filters.availability_status"
                         aria-label="Filter by Full / Available status"
                         :class="filterSelectClass"
+                        @change="applyFilters({ availability_status: ($event.target as HTMLSelectElement).value as AvailabilityStatusFilter })"
                     >
-                        <option value="">Capacity: All ({{ optionCount('availability_status', '') }})</option>
-                        <option value="available">Capacity: Available ({{ optionCount('availability_status', 'available') }})</option>
-                        <option value="full">Capacity: Full ({{ optionCount('availability_status', 'full') }})</option>
+                        <option value="">Capacity: All</option>
+                        <option value="available">Capacity: Available</option>
+                        <option value="full">Capacity: Full</option>
                     </select>
                     <Button v-if="hasActiveFilters" variant="ghost" size="sm" @click="clearFilters">
                         <X class="mr-2 h-4 w-4" />
@@ -409,7 +409,12 @@ const breadcrumbs = [{ title: 'Instructors' }]
             </div>
 
             <p class="-mt-2 text-sm text-muted-foreground">
-                Showing {{ filteredInstructors.length }} of {{ props.instructors.length }} instructors
+                <template v-if="pagination.total > 0">
+                    Showing {{ pagination.from ?? 0 }}–{{ pagination.to ?? 0 }} of {{ pagination.total }} instructors
+                </template>
+                <template v-else>
+                    Showing 0 instructors
+                </template>
             </p>
 
             <!-- Instructors Table -->
@@ -428,8 +433,8 @@ const breadcrumbs = [{ title: 'Instructors' }]
                                         @click="toggleSlotsSort"
                                     >
                                         Slots added
-                                        <ArrowUp v-if="slotsSort === 'asc'" class="h-3 w-3" />
-                                        <ArrowDown v-else-if="slotsSort === 'desc'" class="h-3 w-3" />
+                                        <ArrowUp v-if="props.filters.sort_slots === 'asc'" class="h-3 w-3" />
+                                        <ArrowDown v-else-if="props.filters.sort_slots === 'desc'" class="h-3 w-3" />
                                         <ArrowUpDown v-else class="h-3 w-3" />
                                     </button>
                                 </TableHead>
@@ -441,8 +446,8 @@ const breadcrumbs = [{ title: 'Instructors' }]
                                         @click="toggleAvailabilitySort"
                                     >
                                         Availability (4 wks)
-                                        <ArrowUp v-if="availabilitySort === 'asc'" class="h-3 w-3" />
-                                        <ArrowDown v-else-if="availabilitySort === 'desc'" class="h-3 w-3" />
+                                        <ArrowUp v-if="props.filters.sort_availability === 'asc'" class="h-3 w-3" />
+                                        <ArrowDown v-else-if="props.filters.sort_availability === 'desc'" class="h-3 w-3" />
                                         <ArrowUpDown v-else class="h-3 w-3" />
                                     </button>
                                 </TableHead>
@@ -452,7 +457,7 @@ const breadcrumbs = [{ title: 'Instructors' }]
                         </TableHeader>
                         <TableBody>
                             <TableRow
-                                v-for="instructor in filteredInstructors"
+                                v-for="instructor in props.instructors"
                                 :key="instructor.id"
                                 class="cursor-pointer hover:bg-muted/50"
                                 @click="navigateToInstructor(instructor.id)"
@@ -541,7 +546,7 @@ const breadcrumbs = [{ title: 'Instructors' }]
                                     </span>
                                 </TableCell>
                             </TableRow>
-                            <TableRow v-if="filteredInstructors.length === 0">
+                            <TableRow v-if="props.instructors.length === 0">
                                 <TableCell colspan="6" class="text-center">
                                     <div class="py-8 text-muted-foreground">
                                         No instructors found
@@ -550,6 +555,38 @@ const breadcrumbs = [{ title: 'Instructors' }]
                             </TableRow>
                         </TableBody>
                     </Table>
+
+                    <div
+                        v-if="pagination.last_page > 1"
+                        class="flex flex-wrap items-center justify-between gap-2 border-t p-4"
+                    >
+                        <div class="text-sm text-muted-foreground">
+                            Showing {{ pagination.from ?? 0 }}–{{ pagination.to ?? 0 }} of {{ pagination.total }}
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                :disabled="!pagination.prev_page_url"
+                                @click="goToPage(pagination.prev_page_url)"
+                            >
+                                <ChevronLeft class="h-4 w-4" />
+                                Previous
+                            </Button>
+                            <div class="text-sm">
+                                Page {{ pagination.current_page }} of {{ pagination.last_page }}
+                            </div>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                :disabled="!pagination.next_page_url"
+                                @click="goToPage(pagination.next_page_url)"
+                            >
+                                Next
+                                <ChevronRight class="h-4 w-4" />
+                            </Button>
+                        </div>
+                    </div>
                 </CardContent>
             </Card>
         </div>

@@ -37,6 +37,7 @@ class GetInstructorSlotAvailabilityAction
      * Instructors with no open or booked slots in the 4-week window are omitted
      * from the returned map; use `emptyMetrics()` for their default row.
      *
+     * @param  list<int>|null  $instructorIds  Restrict to these instructors when given.
      * @return array<int, array{
      *     open_slots: int,
      *     booked_slots: int,
@@ -46,8 +47,12 @@ class GetInstructorSlotAvailabilityAction
      *     needs_leads: bool
      * }>
      */
-    public function __invoke(?CarbonImmutable $now = null): array
+    public function __invoke(?CarbonImmutable $now = null, ?array $instructorIds = null): array
     {
+        if ($instructorIds === []) {
+            return [];
+        }
+
         $now = ($now ?? CarbonImmutable::now())->timezone('Europe/London');
         $today = $now->startOfDay();
         $todayDate = $today->toDateString();
@@ -58,6 +63,7 @@ class GetInstructorSlotAvailabilityAction
         $openCounts = CalendarItem::query()
             ->emptyAvailability()
             ->join('calendars', 'calendars.id', '=', 'calendar_items.calendar_id')
+            ->when($instructorIds !== null, fn (Builder $query) => $query->whereIn('calendars.instructor_id', $instructorIds))
             ->whereDate('calendars.date', '>=', $todayDate)
             ->whereDate('calendars.date', '<=', $fourWeekEndDate)
             ->where(fn (Builder $query) => $query
@@ -80,6 +86,7 @@ class GetInstructorSlotAvailabilityAction
                 CalendarItemStatus::COMPLETED->value,
             ])
             ->join('calendars', 'calendars.id', '=', 'calendar_items.calendar_id')
+            ->when($instructorIds !== null, fn (Builder $query) => $query->whereIn('calendars.instructor_id', $instructorIds))
             ->whereDate('calendars.date', '>=', $todayDate)
             ->whereDate('calendars.date', '<=', $fourWeekEndDate)
             ->where(fn (Builder $query) => $query
