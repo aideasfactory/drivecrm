@@ -98,12 +98,25 @@
                 <AlertDescription>{{ page.props.flash.error }}</AlertDescription>
               </Alert>
 
-              <Alert v-if="staffBooking" class="mb-6 border-green-200 bg-green-50 text-green-900 dark:border-green-900 dark:bg-green-950 dark:text-green-100 [&>svg]:text-green-600">
+              <Alert v-if="staffBooking && staffPaidByVoucher" class="mb-6 border-green-200 bg-green-50 text-green-900 dark:border-green-900 dark:bg-green-950 dark:text-green-100 [&>svg]:text-green-600">
+                <UserCog class="h-4 w-4" />
+                <AlertTitle>Booking on behalf of a student</AlertTitle>
+                <AlertDescription class="text-green-800 dark:text-green-200">
+                  The gift voucher covers the whole booking, so no payment link is needed. The lessons are confirmed
+                  straight away and the booking confirmation is emailed to
+                  <span class="font-medium text-green-900 dark:text-green-100">{{ staffBooking.recipient_email || 'the student' }}</span>.
+                </AlertDescription>
+              </Alert>
+
+              <Alert v-else-if="staffBooking" class="mb-6 border-green-200 bg-green-50 text-green-900 dark:border-green-900 dark:bg-green-950 dark:text-green-100 [&>svg]:text-green-600">
                 <UserCog class="h-4 w-4" />
                 <AlertTitle>Booking on behalf of a student</AlertTitle>
                 <AlertDescription class="text-green-800 dark:text-green-200">
                   You won't be taken to Stripe. A payment link for
-                  {{ form.payment_mode === 'upfront' ? 'the full amount' : 'the first week' }} will be emailed to
+                  <template v-if="form.payment_mode !== 'upfront'">the first week</template>
+                  <template v-else-if="voucherCreditPence > 0">the {{ formatPence(amountLeftToPayPence) }} left after the gift voucher</template>
+                  <template v-else>the full amount</template>
+                  will be emailed to
                   <span class="font-medium text-green-900 dark:text-green-100">{{ staffBooking.recipient_email || 'the student' }}</span>.
                   The lessons are held until {{ staffBooking.hold_deadline || 'midnight' }} and released if they haven't paid by then.
                 </AlertDescription>
@@ -151,7 +164,7 @@
                               <div class="text-sm text-muted-foreground">
                                 {{ staffBooking ? 'First week paid via emailed link' : 'Pay the first week now' }}, then {{ weeklyInvoiceLabel(Math.max((package?.lessons_count || 0) - 1, 0)) }} (incl. booking &amp; digital fees)
                               </div>
-                              <div v-if="!staffBooking" class="text-xs text-muted-foreground">Gift credit can't pay weekly. A voucher entered below is added to your balance to use in the app.</div>
+                              <div class="text-xs text-muted-foreground">Gift credit can't pay weekly. A voucher entered below is added to {{ staffBooking ? "the student's" : 'your' }} balance to use in the app.</div>
                             </div>
                             <div class="shrink-0 text-right text-xl font-bold">
                               {{ package?.weekly_payment || '0.00' }}<span class="text-sm font-normal text-muted-foreground">/lesson</span>
@@ -247,16 +260,16 @@
                     </CardContent>
                   </Card>
 
-                  <!-- Discount code + gift voucher (GV-06/GV-28: voucher for learner checkouts only; pay in full applies it, weekly claims it to the balance) -->
+                  <!-- Discount code + gift voucher (GV-06/GV-28: learner or staff booking on their behalf; pay in full applies it, weekly claims it to the balance) -->
                   <div class="rounded-lg border p-4 sm:p-5">
                     <div class="mb-4">
                       <h3 class="text-base font-semibold">Have a code?</h3>
                       <p class="text-sm text-muted-foreground">
-                        {{ staffBooking ? 'Add a discount code before sending the payment link.' : 'Add a discount code or gift voucher before you pay.' }}
+                        {{ staffBooking ? 'Add a discount code or gift voucher before booking.' : 'Add a discount code or gift voucher before you pay.' }}
                       </p>
                     </div>
 
-                    <div class="grid grid-cols-1 gap-5" :class="{ 'sm:grid-cols-2': !staffBooking }">
+                    <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
                       <!-- Discount code -->
                       <div class="min-w-0 space-y-2">
                         <Label for="discount_code" class="flex items-center gap-1.5">
@@ -316,7 +329,7 @@
                       </div>
 
                       <!-- Gift voucher -->
-                      <div v-if="!staffBooking" class="min-w-0 space-y-2">
+                      <div class="min-w-0 space-y-2">
                         <Label for="voucher_code" class="flex items-center gap-1.5">
                           <Gift class="h-4 w-4 text-muted-foreground" />
                           Gift voucher
@@ -328,7 +341,7 @@
                             <p class="truncate text-sm font-medium">{{ giftVoucher.code }} &middot; {{ giftVoucher.value }}</p>
                             <p class="text-xs text-muted-foreground">
                               <template v-if="form.payment_mode === 'weekly'">
-                                Added to your credit to spend in the app<template v-if="giftVoucher.expires_on"> by {{ giftVoucher.expires_on }}</template>. Choose Pay in full to use it on this booking.
+                                Added to {{ staffBooking ? "the student's" : 'your' }} credit to spend in the app<template v-if="giftVoucher.expires_on"> by {{ giftVoucher.expires_on }}</template>. Choose Pay in full to use it on this booking.
                               </template>
                               <template v-else>Goes towards this booking.</template>
                             </p>
@@ -384,7 +397,11 @@
                     <ShieldCheck class="h-4 w-4" />
                     <AlertTitle>Secure Payment via Stripe</AlertTitle>
                     <AlertDescription>
-                      <p v-if="staffBooking">
+                      <p v-if="staffPaidByVoucher">
+                        The gift voucher covers the whole booking, so there's nothing to pay by card and no payment
+                        link is sent. The lessons are confirmed straight away.
+                      </p>
+                      <p v-else-if="staffBooking">
                         The student will receive a secure Stripe payment link by email. The lessons are
                         held and only confirmed once they pay.
                       </p>
@@ -588,7 +605,7 @@ const upfrontTotalPence = computed(() =>
 const STRIPE_MINIMUM_CHARGE_PENCE = 30
 
 const voucherCreditPence = computed(() => {
-  if (!props.giftVoucher || props.staffBooking || form.payment_mode !== 'upfront') {
+  if (!props.giftVoucher || form.payment_mode !== 'upfront') {
     return 0
   }
 
@@ -603,6 +620,10 @@ const voucherCreditPence = computed(() => {
 
 const amountLeftToPayPence = computed(() => upfrontTotalPence.value - voucherCreditPence.value)
 
+const staffPaidByVoucher = computed(() =>
+  !!props.staffBooking && voucherCreditPence.value > 0 && amountLeftToPayPence.value === 0
+)
+
 const weeklyFirstPayment = computed(() =>
   formatPence((props.pricing?.weekly_payment_pence ?? 0) + selectedGuarantee.value.charge_pence)
 )
@@ -614,7 +635,10 @@ const paymentButtonText = computed(() => {
       : `Pay First Week - ${weeklyFirstPayment.value}`
   }
   if (props.staffBooking) {
-    return `Book & Email Payment Link - ${upfrontTotal.value}`
+    if (staffPaidByVoucher.value) {
+      return 'Confirm booking - paid by gift voucher'
+    }
+    return `Book & Email Payment Link - ${voucherCreditPence.value > 0 ? formatPence(amountLeftToPayPence.value) : upfrontTotal.value}`
   }
   if (voucherCreditPence.value > 0) {
     return amountLeftToPayPence.value === 0
