@@ -28,11 +28,14 @@ class AcceptSlotOfferAction
      * Availability is decided here under a row lock so two students cannot
      * take the same slot even if they tap at the same time.
      *
-     * @return array{order: Order, checkout_url?: string|null}
+     * Gift credit chosen by the learner is set aside inside the same
+     * transaction as the booking (see OrderService::bookLessons()).
+     *
+     * @return array{order: Order, checkout_url?: string|null, paid_by_credit?: bool}
      */
-    public function __invoke(Student $student, SlotOffer $offer, PaymentMode $paymentMode, bool $returnCheckoutUrl = true): array
+    public function __invoke(Student $student, SlotOffer $offer, PaymentMode $paymentMode, bool $returnCheckoutUrl = true, bool $useCredit = false, ?int $expectedCreditPence = null): array
     {
-        return DB::transaction(function () use ($student, $offer, $paymentMode, $returnCheckoutUrl): array {
+        return DB::transaction(function () use ($student, $offer, $paymentMode, $returnCheckoutUrl, $useCredit, $expectedCreditPence): array {
             $item = CalendarItem::query()
                 ->whereKey($offer->calendar_item_id)
                 ->lockForUpdate()
@@ -79,6 +82,8 @@ class AcceptSlotOfferAction
                 $item,
                 $returnCheckoutUrl,
                 OrderSource::LEARNER_APP,
+                useCredit: $useCredit,
+                expectedCreditPence: $expectedCreditPence,
             );
 
             $lockedOffer->update([

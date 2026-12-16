@@ -17,8 +17,10 @@ use App\Models\Order;
 use App\Models\Student;
 use App\Models\WebhookEvent;
 use App\Notifications\RefundRequiredNotification;
+use App\Services\GiftVoucherService;
 use App\Services\OrderService;
 use App\Services\StripeService;
+use App\Support\GiftVouchers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -71,6 +73,15 @@ class WebhookController extends Controller
                 'payload' => json_decode($payload, true),
             ]);
 
+            // Gift voucher sessions are separate from lesson orders. The event
+            // is already recorded above (shared behaviour, unchanged); if
+            // this fails, gift-vouchers:reconcile creates the voucher later.
+            if ($this->isGiftVoucherEvent($event)) {
+                $this->handleGiftVoucherEvent($event);
+
+                return response()->json(['status' => 'success'], 200);
+            }
+
             // Handle different event types
             switch ($event->type) {
                 case 'checkout.session.completed':
@@ -118,6 +129,39 @@ class WebhookController extends Controller
 
             return response()->json(['error' => 'Webhook processing failed'], 500);
         }
+    }
+
+    /**
+     * Checkout session events for gift voucher purchases, identified by the
+     * metadata set when the session was created.
+     */
+    protected function isGiftVoucherEvent(object $event): bool
+    {
+        return str_starts_with((string) $event->type, 'checkout.session.')
+            && ($event->data->object->metadata->type ?? null) === GiftVouchers::STRIPE_METADATA_TYPE;
+    }
+
+    /**
+     * Create the voucher once paid (completed, or async payment succeeded
+     * for delayed methods), or mark the purchase expired.
+     */
+    protected function handleGiftVoucherEvent(object $event): void
+    {
+        $session = $event->data->object;
+        $service = app(GiftVoucherService::class);
+
+        Log::info('Webhook: Processing gift voucher session', [
+            'event_id' => $event->id,
+            'type' => $event->type,
+            'session_id' => $session->id,
+            'payment_status' => $session->payment_status ?? null,
+        ]);
+
+        match ($event->type) {
+            'checkout.session.completed', 'checkout.session.async_payment_succeeded' => $service->fulfilFromSession($session),
+            'checkout.session.expired' => $service->expireFromSession($session),
+            default => null,
+        };
     }
 
     /**

@@ -60,11 +60,11 @@ class SlotOfferService extends BaseService
     }
 
     /**
-     * @return array{order: Order, checkout_url?: string|null}
+     * @return array{order: Order, checkout_url?: string|null, paid_by_credit?: bool}
      */
-    public function acceptOffer(Student $student, SlotOffer $offer, PaymentMode $paymentMode, bool $returnCheckoutUrl = true): array
+    public function acceptOffer(Student $student, SlotOffer $offer, PaymentMode $paymentMode, bool $returnCheckoutUrl = true, bool $useCredit = false, ?int $expectedCreditPence = null): array
     {
-        return ($this->acceptSlotOffer)($student, $offer, $paymentMode, $returnCheckoutUrl);
+        return ($this->acceptSlotOffer)($student, $offer, $paymentMode, $returnCheckoutUrl, $useCredit, $expectedCreditPence);
     }
 
     /**

@@ -1532,6 +1532,7 @@ only deactivated (`active = false`). One code per booking.
 | `discount_percentage` | unsigned tinyint | NULLABLE | Snapshot of discount percentage at time of order (null for £ codes) |
 | `discount_code` | varchar(255) | NULLABLE | Snapshot of the code used (or the label for link-only codes). Set on every discounted onboarding order since 2026-11-26 |
 | `discount_pence` | unsigned int | NULLABLE | Pence taken off the package price. `package_total_price_pence` is already net of it |
+| `credit_applied_pence` | unsigned int | DEFAULT 0 | Gift credit used on this order (see Orders Table — Gift Credit Field) |
 
 ---
 
@@ -1773,6 +1774,158 @@ A learner tapping "I agree" on the app's terms screen (`POST /api/v1/student/ter
 **Shown in:** CRM pupil profile header ("Terms accepted: v1.0, 28 Oct 2026 14:02" / "Terms not accepted") and the Students CSV export (`GET /pupils/export`).
 
 ---
+
+### 36. **gift_voucher_purchases** (added 2026-12-07, Gift vouchers V1)
+
+One row per attempt to buy a gift voucher on the public page (`/gift-vouchers/buy`). Created **before** Stripe Checkout; it is not a voucher. The voucher only exists once Stripe confirms payment.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | uuid | PRIMARY KEY | Sent to Stripe as `metadata.gift_voucher_purchase_id` |
+| `amount_pence` | unsigned int | NOT NULL | One of the fixed amounts (`config/gift_vouchers.php`) |
+| `stripe_price_id` | varchar(255) | NOT NULL | Stripe Price used (Sam's products) |
+| `buyer_name` / `buyer_email` | varchar | NOT NULL | Buyer (no DRIVE account needed) |
+| `send_as_gift` | boolean | DEFAULT false | Email the voucher to the recipient instead of the buyer |
+| `recipient_name` / `recipient_email` | varchar | NULLABLE | Required when `send_as_gift` |
+| `message` | text | NULLABLE | Plain-text personal message (max `gift_vouchers.message_max_length`, default 500) |
+| `status` | varchar(20) | DEFAULT 'pending', INDEX | `pending`, `paid`, `expired` (`App\Enums\GiftVoucherPurchaseStatus`) |
+| `stripe_checkout_session_id` | varchar | NULLABLE, UNIQUE | Checkout Session |
+| `stripe_payment_intent_id` | varchar | NULLABLE, INDEX | Set when paid |
+| `paid_at` / `expired_at` | timestamp | NULLABLE | |
+
+**Relationships:** hasOne `GiftVoucher`.
+
+---
+
+### 37. **gift_vouchers** (added 2026-12-07)
+
+A paid voucher and its code. `gift_voucher_purchase_id` and `stripe_checkout_session_id` are UNIQUE, so one Stripe payment can only ever create one voucher (fulfilment also locks the purchase row).
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | bigint unsigned | PRIMARY KEY | |
+| `gift_voucher_purchase_id` | uuid | UNIQUE, FK → gift_voucher_purchases.id | |
+| `code` | char(8) | UNIQUE | Random, alphabet `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no O/0/I/1). Valid until `expires_at` |
+| `amount_pence` | unsigned int | NOT NULL | Value paid |
+| `remaining_pence` | unsigned int | NOT NULL | Unclaimed: full value less refunds. Claimed: what is left of the learner's credit lot for this voucher |
+| `refunded_pence` | unsigned int | DEFAULT 0 | Refunded through Stripe |
+| `expired_pence` | unsigned int | DEFAULT 0 | Value that lapsed at expiry (unclaimed value, or the learner's unspent credit from it). Added 2026-12-10 |
+| `status` | varchar(20) | DEFAULT 'unclaimed', INDEX | `unclaimed`, `claimed` (claimed / partly spent), `spent`, `cancelled`, `expired` (added 2026-12-10) |
+| `stripe_checkout_session_id` | varchar | UNIQUE | |
+| `stripe_payment_intent_id` | varchar | NULLABLE, INDEX | Used for refunds and search |
+| `claimed_by_student_id` | bigint unsigned | NULLABLE, FK → students.id (SET NULL) | |
+| `claimed_at` | timestamp | NULLABLE | |
+| `cancelled_at` / `cancelled_by_user_id` / `cancellation_reason` | | NULLABLE | |
+| `voucher_emailed_at` / `receipt_emailed_at` | timestamp | NULLABLE | Set once sent; the reconcile command retries unsent emails |
+| `purchased_at` | timestamp | INDEX | When Stripe confirmed payment |
+| `expires_at` | timestamp | NULLABLE, INDEX | `purchased_at` + `gift_vouchers.validity_months` (12). Claimed credit keeps this date. NULL on rows created before 2026-12-10 (never expire). Added 2026-12-10 |
+| `expired_at` | timestamp | NULLABLE | When `gift-vouchers:expire` (hourly) lapsed it. Added 2026-12-10 |
+
+**Relationships:** belongsTo `GiftVoucherPurchase`, `claimedBy` Student, `cancelledBy` User; hasMany `GiftVoucherEvent`; hasOne `LearnerCreditLot`.
+
+---
+
+### 38. **gift_voucher_events** (added 2026-12-07)
+
+Audit log for a voucher (GV-24): purchased, emailed, resent, claimed, cancelled, refunded, expired (unclaimed vouchers only; lapsed claimed credit is a `learner_credit_entries` `expired` row).
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | bigint unsigned | PRIMARY KEY | |
+| `gift_voucher_id` | bigint unsigned | FK → gift_vouchers.id (CASCADE) | |
+| `type` | varchar(40) | INDEX | `App\Enums\GiftVoucherEventType` |
+| `amount_pence` | unsigned int | NULLABLE | |
+| `actor_user_id` | bigint unsigned | NULLABLE, FK → users.id (SET NULL) | Staff member, when a person did it |
+| `actor_source` | varchar(20) | NOT NULL | `learner`, `staff`, `system`, `stripe`, `buyer` (`App\Enums\CreditActorSource`) |
+| `reason` | varchar(500) | NULLABLE | Required for cancel / refund |
+| `stripe_reference` | varchar | NULLABLE | Payment intent / refund id |
+| `metadata` | json | NULLABLE | e.g. `{ "to": "email" }` for sends |
+
+---
+
+### 39. **learner_credit_accounts** (added 2026-12-07)
+
+One per learner. **This row is locked (`SELECT … FOR UPDATE`) for every credit change**, so two checkouts at once can't spend the same credit. Unsigned columns: the balance can never go below zero.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | bigint unsigned | PRIMARY KEY | |
+| `student_id` | bigint unsigned | UNIQUE, FK → students.id | |
+| `available_pence` | unsigned int | DEFAULT 0 | Spendable balance (what the app shows) |
+| `reserved_pence` | unsigned int | DEFAULT 0 | Set aside for checkouts still being paid |
+
+**Relationships:** belongsTo `Student` (`Student::learnerCreditAccount()`); hasMany `LearnerCreditLot`, `LearnerCreditEntry`.
+
+---
+
+### 40. **learner_credit_lots** (added 2026-12-07)
+
+Where the credit came from: one lot per claimed voucher, manual add, or grace return after a cancellation. Spending takes from the lot that expires soonest first (then oldest), so each voucher's remaining balance is known. Lots past `expires_at` are lapsed by `ExpireLearnerCreditAction` (hourly command, before every reserve, after every release, and on balance reads).
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | bigint unsigned | PRIMARY KEY | |
+| `learner_credit_account_id` | bigint unsigned | FK | |
+| `source` | varchar(20) | NOT NULL | `voucher`, `manual`, or `restored` (credit returned after a cancellation when the original lot had expired or had under 30 days left) |
+| `gift_voucher_id` | bigint unsigned | NULLABLE, UNIQUE, FK → gift_vouchers.id | Voucher lots |
+| `original_pence` | unsigned int | NOT NULL | |
+| `remaining_pence` | unsigned int | NOT NULL | Not yet set aside or spent |
+| `created_by_user_id` | bigint unsigned | NULLABLE, FK → users.id (SET NULL) | Owner, for manual adds |
+| `reason` | varchar(500) | NULLABLE | Manual add reason |
+| `expires_at` | timestamp | NULLABLE | Voucher lots: the voucher's `expires_at`. Manual: created + 12 months. Restored: cancellation + 30 days. NULL = never expires (only rows created before 2026-12-10). Added 2026-12-10 |
+
+Indexes: `learner_credit_lots_account_remaining_index` (`learner_credit_account_id`, `remaining_pence`), `learner_credit_lots_account_expires_index` (`learner_credit_account_id`, `expires_at`).
+
+---
+
+### 41. **learner_credit_allocations** (added 2026-12-07)
+
+Which lots pay for which order. `reserved` while the learner pays, then `spent` when the order is confirmed or `released` back to the lots (payment failed / abandoned / hold expired / cancelled unpaid).
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | bigint unsigned | PRIMARY KEY | |
+| `order_id` | bigint unsigned | FK → orders.id | |
+| `learner_credit_lot_id` | bigint unsigned | FK → learner_credit_lots.id | |
+| `amount_pence` | unsigned int | NOT NULL | |
+| `restored_pence` | unsigned int | DEFAULT 0 | Returned after cancellations with enough notice (GV-15) |
+| `status` | varchar(20) | INDEX | `reserved`, `spent`, `released` |
+
+Index: (`order_id`, `status`).
+
+---
+
+### 42. **learner_credit_entries** (added 2026-12-07)
+
+The learner's credit ledger and audit log (GV-10, GV-20, GV-24). One row per change, with the balance after it.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | bigint unsigned | PRIMARY KEY | |
+| `learner_credit_account_id` | bigint unsigned | FK | |
+| `type` | varchar(30) | INDEX | `claimed`, `manual_added`, `reserved`, `released`, `spent`, `restored`, `voucher_cancelled`, `voucher_refunded`, `expired` (added 2026-12-10) |
+| `amount_pence` | unsigned int | NOT NULL | Always positive; direction comes from `type` |
+| `available_after_pence` / `reserved_after_pence` | unsigned int | NOT NULL | Balance after this entry |
+| `gift_voucher_id` | bigint unsigned | NULLABLE, FK (SET NULL) | |
+| `order_id` | bigint unsigned | NULLABLE, FK (SET NULL) | |
+| `lesson_id` | bigint unsigned | NULLABLE, FK (SET NULL) | Restores |
+| `actor_user_id` | bigint unsigned | NULLABLE, FK → users.id (SET NULL) | |
+| `actor_source` | varchar(20) | NOT NULL | `App\Enums\CreditActorSource` |
+| `reason` | varchar(500) | NULLABLE | |
+| `metadata` | json | NULLABLE | |
+
+Indexes: `learner_credit_entries_account_created_index` (`learner_credit_account_id`, `created_at`), (`type`, `created_at`).
+
+---
+
+### Orders Table — Gift Credit Field (added 2026-12-07)
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `credit_applied_pence` | unsigned int | DEFAULT 0 | Learner gift credit set aside / spent on this order. `total_price_pence` is unchanged; Stripe charges `total_price_pence - credit_applied_pence` (`Order::amountDueByCardPence()`). Only learner self-service pay-in-full orders; never weekly, cash or payment links |
+
+---
+
 
 ## Key Business Flows
 

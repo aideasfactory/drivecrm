@@ -10,6 +10,7 @@ use App\Actions\Report\GetCancelledLessonsAction;
 use App\Actions\Report\GetClashingLessonsAction;
 use App\Actions\Report\GetDiscountedOrdersReportAction;
 use App\Actions\Report\GetFullVsAvailableInstructorsReportAction;
+use App\Actions\Report\GetGiftVoucherReportAction;
 use App\Actions\Report\GetInstructorAvailabilityAnalyticsAction;
 use App\Actions\Report\GetInstructorPackagesReportAction;
 use App\Actions\Report\GetInstructorStatusChangeReportAction;
@@ -18,6 +19,7 @@ use App\Actions\Report\GetLowAvailabilityInstructorsAction;
 use App\Actions\Report\GetOffSlotLessonsAction;
 use App\Models\Lesson;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
 class ReportService extends BaseService
@@ -32,10 +34,21 @@ class ReportService extends BaseService
         protected GetOffSlotLessonsAction $getOffSlotLessons,
         protected GetLowAvailabilityInstructorsAction $getLowAvailabilityInstructors,
         protected GetDiscountedOrdersReportAction $getDiscountedOrdersReport,
+        protected GetGiftVoucherReportAction $getGiftVoucherReport,
         protected GetInstructorStatusChangeReportAction $getInstructorStatusChangeReport,
         protected GetFullVsAvailableInstructorsReportAction $getFullVsAvailableInstructorsReport,
         protected GetInstructorPackagesReportAction $getInstructorPackagesReport,
     ) {}
+
+    /**
+     * Gift voucher sales, claims, spend and outstanding credit for a date range.
+     *
+     * @return array<string, mixed>
+     */
+    public function getGiftVoucherReport(CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        return ($this->getGiftVoucherReport)($from, $to);
+    }
 
     /**
      * Paid bookings that used a discount code, optionally for one code.

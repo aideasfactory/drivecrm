@@ -66,6 +66,7 @@ use App\Support\CashBookings;
 use App\Support\StripeTransferFailure;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Arr;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -541,10 +542,16 @@ class PupilController extends Controller
     {
         $payments = app(GetStudentPaymentsAction::class)($student);
 
-        if (request()->user()?->isInstructor()) {
+        $user = request()->user();
+
+        if ($user?->isInstructor()) {
             $payments = $payments->map(
                 fn (array $payment): array => StripeTransferFailure::concealFromInstructor($payment, 'payout_status', 'payout_failure_message')
             );
+        }
+
+        if ($user?->isInstructor() || $user?->isStudent()) {
+            $payments = $payments->map(fn (array $payment): array => Arr::except($payment, ['gift_credit_pence', 'card_pence']));
         }
 
         return response()->json([

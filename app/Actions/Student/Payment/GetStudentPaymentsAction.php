@@ -9,6 +9,7 @@ use App\Enums\PaymentStatus;
 use App\Models\LessonPayment;
 use App\Models\Order;
 use App\Models\Student;
+use App\Support\LearnerCredit;
 use Illuminate\Support\Collection;
 
 class GetStudentPaymentsAction
@@ -16,6 +17,7 @@ class GetStudentPaymentsAction
     public function __invoke(Student $student): Collection
     {
         $orderIds = $student->orders()->pluck('id');
+        $creditSharesByOrder = [];
 
         // Backfill missing LessonPayment records for upfront orders that were paid but never had records created
         $this->backfillUpfrontPayments($orderIds);
@@ -25,15 +27,21 @@ class GetStudentPaymentsAction
         })
             ->with([
                 'lesson:id,order_id,date,start_time,end_time',
-                'lesson.order:id,package_name,payment_mode',
+                'lesson.order:id,package_name,payment_mode,total_price_pence,credit_applied_pence',
                 'lesson.payout:id,lesson_id,instructor_id,status,failure_code,failure_message,stripe_transfer_id,manual_payment_reference,paid_at',
             ])
             ->orderByDesc('created_at')
             ->get()
-            ->map(function (LessonPayment $payment) {
+            ->map(function (LessonPayment $payment) use (&$creditSharesByOrder) {
                 $lesson = $payment->lesson;
                 $order = $lesson?->order;
                 $payout = $lesson?->payout;
+                $giftCreditPence = 0;
+
+                if ($order?->usesCredit()) {
+                    $creditSharesByOrder[$order->id] ??= LearnerCredit::lessonShares($order, $order->lessons()->with('lessonPayment')->get());
+                    $giftCreditPence = $creditSharesByOrder[$order->id][$payment->lesson_id] ?? 0;
+                }
 
                 return [
                     'id' => $payment->id,
@@ -43,6 +51,9 @@ class GetStudentPaymentsAction
                     'package_name' => $order?->package_name ?? 'Unknown',
                     'payment_mode' => $order?->payment_mode?->value ?? 'weekly',
                     'amount_pence' => $payment->amount_pence,
+                    'order_id' => $order?->id,
+                    'gift_credit_pence' => $giftCreditPence,
+                    'card_pence' => max(0, $payment->amount_pence - $giftCreditPence),
                     'status' => $payment->status->value,
                     'due_date' => $payment->due_date?->format('Y-m-d'),
                     'paid_at' => $payment->paid_at?->toIso8601String(),
