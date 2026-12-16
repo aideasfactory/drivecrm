@@ -462,6 +462,12 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
         ->name('reports.discount-codes');
     Route::get('/reports/discount-codes/export', [ReportController::class, 'exportDiscountCodes'])
         ->name('reports.discount-codes.export');
+    Route::middleware([EnsureOwner::class])->group(function () {
+        Route::get('/reports/instructor-packages', [ReportController::class, 'instructorPackages'])
+            ->name('reports.instructor-packages');
+        Route::get('/reports/instructor-packages/export', [ReportController::class, 'exportInstructorPackages'])
+            ->name('reports.instructor-packages.export');
+    });
     // Push Notifications (Owner Only)
     Route::middleware([EnsureOwner::class])->group(function () {
         Route::get('/push-notifications', [PushNotificationController::class, 'index'])
