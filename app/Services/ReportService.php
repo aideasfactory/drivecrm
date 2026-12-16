@@ -12,6 +12,7 @@ use App\Actions\Report\GetDiscountedOrdersReportAction;
 use App\Actions\Report\GetFullVsAvailableInstructorsReportAction;
 use App\Actions\Report\GetGiftVoucherReportAction;
 use App\Actions\Report\GetInstructorAvailabilityAnalyticsAction;
+use App\Actions\Report\GetInstructorPackagesReportAction;
 use App\Actions\Report\GetInstructorStatusChangeReportAction;
 use App\Actions\Report\GetInvoiceDueWithin48HoursAction;
 use App\Actions\Report\GetLowAvailabilityInstructorsAction;
@@ -36,6 +37,7 @@ class ReportService extends BaseService
         protected GetGiftVoucherReportAction $getGiftVoucherReport,
         protected GetInstructorStatusChangeReportAction $getInstructorStatusChangeReport,
         protected GetFullVsAvailableInstructorsReportAction $getFullVsAvailableInstructorsReport,
+        protected GetInstructorPackagesReportAction $getInstructorPackagesReport,
     ) {}
 
     /**
@@ -107,9 +109,9 @@ class ReportService extends BaseService
     }
 
     /**
-     * Get instructor availability and booking analytics.
+     * Get next-4-weeks instructor availability and lead priority analytics.
      *
-     * @return array{instructors: Collection, summary: array{total_available: int, total_booked: int, total_free: int, overall_utilization: float}}
+     * @return array{instructors: Collection, summary: array{needs_leads_count: int, total_slots: int, total_booked: int, total_open: int, overall_availability: float}}
      */
     public function getAvailabilityAnalytics(): array
     {
@@ -158,5 +160,18 @@ class ReportService extends BaseService
     public function getFullVsAvailableInstructors(?string $status = null): array
     {
         return ($this->getFullVsAvailableInstructorsReport)($status);
+    }
+
+    /**
+     * Get all instructor packages (including hidden and inactive) for the admin report.
+     *
+     * @return array{rows: Collection, summary: array<string, int>, lesson_hours: int, generated_at: string}
+     */
+    public function getInstructorPackages(
+        ?string $search = null,
+        ?string $sort = null,
+        ?string $direction = null,
+    ): array {
+        return ($this->getInstructorPackagesReport)($search, $sort, $direction);
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Report\GetInstructorPackagesReportAction;
 use App\Enums\InstructorAvailabilityStatus;
 use App\Models\Lesson;
 use App\Services\ReportService;
@@ -364,23 +365,40 @@ class ReportController extends Controller
     }
 
     /**
-     * Download the instructor availability analytics as a CSV file.
+     * Download the next-4-weeks instructor availability analytics as a CSV file.
      */
-    public function exportAvailability(): StreamedResponse
+    public function exportAvailability(Request $request): StreamedResponse
     {
+        $validated = $request->validate([
+            'filter' => ['nullable', 'in:needs_leads'],
+        ]);
+
         $analytics = $this->reportService->getAvailabilityAnalytics();
+        $instructors = ($validated['filter'] ?? null) === 'needs_leads'
+            ? $analytics['instructors']->where('needs_leads', true)->values()
+            : $analytics['instructors'];
 
-        return response()->streamDownload(function () use ($analytics): void {
+        return response()->streamDownload(function () use ($instructors): void {
             $handle = fopen('php://output', 'w');
-            fputcsv($handle, ['Instructor', 'Total Slots', 'Booked', 'Free', 'Utilization %']);
+            fputcsv($handle, [
+                'Instructor',
+                'Needs Leads',
+                'Availability % (4 wks)',
+                'Open Slots (4 wks)',
+                'Booked Slots (4 wks)',
+                'Total Slots (4 wks)',
+                'Open Slots (2 wks)',
+            ]);
 
-            foreach ($analytics['instructors'] as $instructor) {
+            foreach ($instructors as $instructor) {
                 fputcsv($handle, [
                     $instructor['name'],
+                    $instructor['needs_leads'] ? 'Yes' : 'No',
+                    $instructor['availability_rate'],
+                    $instructor['open_slots'],
+                    $instructor['booked_slots'],
                     $instructor['total_slots'],
-                    $instructor['total_booked'],
-                    $instructor['total_free'],
-                    $instructor['utilization_rate'],
+                    $instructor['open_slots_next_2_weeks'],
                 ]);
             }
 
@@ -601,6 +619,68 @@ class ReportController extends Controller
     }
 
     /**
+     * Display the Instructor Packages report (all instructor packages, read-only).
+     */
+    public function instructorPackages(): Response
+    {
+        return Inertia::render('Reports/InstructorPackages', [
+            'report' => $this->reportService->getInstructorPackages(),
+        ]);
+    }
+
+    /**
+     * Download the Instructor Packages report as a CSV file.
+     */
+    public function exportInstructorPackages(Request $request): StreamedResponse
+    {
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'sort' => ['nullable', 'string', Rule::in(GetInstructorPackagesReportAction::SORTABLE_COLUMNS)],
+            'direction' => ['nullable', 'string', Rule::in(['asc', 'desc'])],
+        ]);
+
+        $report = $this->reportService->getInstructorPackages(
+            $validated['search'] ?? null,
+            $validated['sort'] ?? null,
+            $validated['direction'] ?? null,
+        );
+
+        return response()->streamDownload(function () use ($report): void {
+            $handle = fopen('php://output', 'w');
+            fwrite($handle, "\xEF\xBB\xBF");
+            fputcsv($handle, [
+                'Instructor',
+                'Package',
+                'Type',
+                'Lessons',
+                'Total Hours',
+                'Total Price (£)',
+                'Price / Lesson (£)',
+                'Price / Hour (£)',
+                'Status',
+            ], escape: '');
+
+            foreach ($report['rows'] as $row) {
+                fputcsv($handle, array_map($this->neutraliseCsvFormula(...), [
+                    $row['instructor_name'],
+                    $row['package_name'],
+                    $row['type'],
+                    $row['lessons_count'],
+                    $row['total_hours'],
+                    number_format($row['total_price_pence'] / 100, 2, '.', ''),
+                    number_format($row['lesson_price_pence'] / 100, 2, '.', ''),
+                    number_format($row['hourly_rate_pence'] / 100, 2, '.', ''),
+                    $row['status_label'],
+                ]), escape: '');
+            }
+
+            fclose($handle);
+        }, 'instructor-packages-'.CarbonImmutable::now()->format('Y-m-d').'.csv', [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+
+    /**
      * @return array{date_from: ?string, date_to: ?string, instructor_id: ?int, status: ?string}
      */
     protected function instructorStatusChangeFilters(Request $request): array
@@ -652,7 +732,7 @@ class ReportController extends Controller
             [
                 'key' => 'availability',
                 'title' => 'Instructor Availability & Booking',
-                'description' => 'Slot utilisation per instructor — booked vs free capacity.',
+                'description' => 'Next 4 weeks slot availability % per instructor and who needs leads (>10% open and 2+ open slots in the next 2 weeks).',
                 'icon' => 'CalendarCheck',
                 'route' => route('reports.availability'),
             ],
@@ -726,6 +806,26 @@ class ReportController extends Controller
                 'icon' => 'Archive',
                 'route' => route('reports.banked-lessons'),
             ],
+            [
+                'key' => 'instructor-packages',
+                'title' => 'Instructor Packages',
+                'description' => 'Every instructor\'s packages with lesson counts, total hours, total prices, and per-lesson / hourly rates.',
+                'icon' => 'Package',
+                'route' => route('reports.instructor-packages'),
+            ],
         ];
+    }
+
+    /**
+     * Prefix free-text cells that a spreadsheet would run as a formula
+     * (= + - @, tab, CR) with an apostrophe. Numbers are left untouched.
+     */
+    private function neutraliseCsvFormula(string|int|float|null $value): string|int|float|null
+    {
+        if (! is_string($value) || $value === '' || is_numeric($value)) {
+            return $value;
+        }
+
+        return in_array($value[0], ['=', '+', '-', '@', "\t", "\r"], true) ? "'".$value : $value;
     }
 }

@@ -34,6 +34,7 @@ use App\Http\Requests\AdminResetPasswordRequest;
 use App\Http\Requests\BankLessonsRequest;
 use App\Http\Requests\ExportInstructorsRequest;
 use App\Http\Requests\FillAvailableSlotsRequest;
+use App\Http\Requests\FilterInstructorsRequest;
 use App\Http\Requests\ImportInstructorsCsvRequest;
 use App\Http\Requests\ImportLocationsCsvRequest;
 use App\Http\Requests\MarkPayoutPaidRequest;
@@ -95,10 +96,23 @@ class InstructorController extends Controller
     /**
      * Display the instructors index page.
      */
-    public function index(): Response
+    public function index(FilterInstructorsRequest $request): Response
     {
+        $filters = $request->filters();
+        $instructors = $this->getInstructorList->paginate($filters);
+
         return Inertia::render('Instructors/Index', [
-            'instructors' => ($this->getInstructorList)(),
+            'instructors' => $instructors->items(),
+            'pagination' => [
+                'current_page' => $instructors->currentPage(),
+                'last_page' => $instructors->lastPage(),
+                'total' => $instructors->total(),
+                'from' => $instructors->firstItem(),
+                'to' => $instructors->lastItem(),
+                'prev_page_url' => $instructors->previousPageUrl(),
+                'next_page_url' => $instructors->nextPageUrl(),
+            ],
+            'filters' => $filters,
             'formOptions' => $this->instructorFormOptions(),
             'lowAvailability' => ($this->getLowAvailabilitySettings)(),
         ]);
@@ -114,7 +128,24 @@ class InstructorController extends Controller
 
         return response()->streamDownload(function () use ($instructors): void {
             $handle = fopen('php://output', 'w');
-            fputcsv($handle, ['Name', 'Email', 'Mobile', 'Availability Status', 'Full Reason', 'Onboarding email sent', 'Signed up', 'Stripe connected', 'Availability added', 'Slots added', 'Low availability']);
+            fputcsv($handle, [
+                'Name',
+                'Email',
+                'Mobile',
+                'Availability Status',
+                'Full Reason',
+                'Onboarding email sent',
+                'Signed up',
+                'Stripe connected',
+                'Availability added',
+                'Slots added',
+                'Low availability',
+                'Availability % (4 wks)',
+                'Open slots (4 wks)',
+                'Booked slots (4 wks)',
+                'Open slots (2 wks)',
+                'Needs leads',
+            ]);
 
             foreach ($instructors as $instructor) {
                 fputcsv($handle, [
@@ -129,6 +160,11 @@ class InstructorController extends Controller
                     $instructor['availability_added'] ? 'Y' : 'N',
                     $instructor['total_available_slots'],
                     $instructor['low_availability'] ? 'Y' : 'N',
+                    $instructor['availability_rate'],
+                    $instructor['open_slots_4_weeks'],
+                    $instructor['booked_slots_4_weeks'],
+                    $instructor['open_slots_2_weeks'],
+                    $instructor['needs_leads'] ? 'Y' : 'N',
                 ]);
             }
 

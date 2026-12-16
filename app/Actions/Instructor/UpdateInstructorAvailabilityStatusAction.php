@@ -18,6 +18,7 @@ class UpdateInstructorAvailabilityStatusAction
 {
     public function __construct(
         protected StudentService $studentService,
+        protected NotifyOwnersOfAvailabilityStatusChangeAction $notifyOwnersOfAvailabilityStatusChange,
     ) {}
 
     /**
@@ -136,6 +137,18 @@ class UpdateInstructorAvailabilityStatusAction
                     $this->studentService->invalidateStudentDashboardCache($student);
                 }
             });
+
+        if ($statusChanged) {
+            ($this->notifyOwnersOfAvailabilityStatusChange)(
+                instructor: $updatedInstructor,
+                previousStatus: $previousStatus,
+                newStatus: $newStatus,
+                changedAt: $now,
+                changedBy: $actor,
+                reason: $normalizedReason,
+                notes: $normalizedNotes,
+            );
+        }
 
         return $updatedInstructor;
     }
