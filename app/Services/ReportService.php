@@ -9,6 +9,7 @@ use App\Actions\Report\GetBankedLessonsReportAction;
 use App\Actions\Report\GetCancelledLessonsAction;
 use App\Actions\Report\GetClashingLessonsAction;
 use App\Actions\Report\GetDiscountedOrdersReportAction;
+use App\Actions\Report\GetFeesAndGuaranteesDueReportAction;
 use App\Actions\Report\GetFullVsAvailableInstructorsReportAction;
 use App\Actions\Report\GetGiftVoucherReportAction;
 use App\Actions\Report\GetInstructorAvailabilityAnalyticsAction;
@@ -38,6 +39,7 @@ class ReportService extends BaseService
         protected GetInstructorStatusChangeReportAction $getInstructorStatusChangeReport,
         protected GetFullVsAvailableInstructorsReportAction $getFullVsAvailableInstructorsReport,
         protected GetInstructorPackagesReportAction $getInstructorPackagesReport,
+        protected GetFeesAndGuaranteesDueReportAction $getFeesAndGuaranteesDueReport,
     ) {}
 
     /**
@@ -173,5 +175,20 @@ class ReportService extends BaseService
         ?string $direction = null,
     ): array {
         return ($this->getInstructorPackagesReport)($search, $sort, $direction);
+    }
+
+    /**
+     * Get due Fees (booking + digital) and Pass Your Test Guarantees, with
+     * due lesson payments kept separate.
+     *
+     * @return array{rows: Collection, totals: array<string, int>, generated_at: string}
+     */
+    public function getFeesAndGuaranteesDue(
+        ?string $dueFrom = null,
+        ?string $dueTo = null,
+        ?string $paymentMode = null,
+        ?string $bookingStatus = null,
+    ): array {
+        return ($this->getFeesAndGuaranteesDueReport)($dueFrom, $dueTo, $paymentMode, $bookingStatus);
     }
 }

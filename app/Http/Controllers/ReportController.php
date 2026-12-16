@@ -681,6 +681,106 @@ class ReportController extends Controller
     }
 
     /**
+     * Display the Fees & Test Pass Guarantees Due report, with lesson payments
+     * shown separately.
+     */
+    public function feesAndGuaranteesDue(Request $request): Response
+    {
+        $filters = $this->feesAndGuaranteesDueFilters($request);
+
+        return Inertia::render('Reports/FeesAndGuaranteesDue', [
+            'report' => $this->reportService->getFeesAndGuaranteesDue(
+                $filters['due_from'],
+                $filters['due_to'],
+                $filters['payment_mode'],
+                $filters['booking_status'],
+            ),
+            'filters' => $filters,
+        ]);
+    }
+
+    /**
+     * Download the Fees & Test Pass Guarantees Due report as a CSV file.
+     */
+    public function exportFeesAndGuaranteesDue(Request $request): StreamedResponse
+    {
+        $filters = $this->feesAndGuaranteesDueFilters($request);
+        $report = $this->reportService->getFeesAndGuaranteesDue(
+            $filters['due_from'],
+            $filters['due_to'],
+            $filters['payment_mode'],
+            $filters['booking_status'],
+        );
+        $money = fn (int $pence): string => number_format($pence / 100, 2, '.', '');
+
+        return response()->streamDownload(function () use ($report, $money): void {
+            $handle = fopen('php://output', 'w');
+            fwrite($handle, "\xEF\xBB\xBF");
+            fputcsv($handle, [
+                'Due Date',
+                'Lesson Date',
+                'Booking',
+                'Booking Status',
+                'Payment Mode',
+                'Learner',
+                'Learner Email',
+                'Instructor',
+                'Package',
+                'Booking Fee (£)',
+                'Digital Fee (£)',
+                'Test Pass Guarantee (£)',
+                'Total Fees & Guarantee (£)',
+                'Lesson Payment (£)',
+                'Total Due (£)',
+            ], escape: '');
+
+            foreach ($report['rows'] as $row) {
+                fputcsv($handle, array_map($this->neutraliseCsvFormula(...), [
+                    $row['due_date'] ?? '',
+                    $row['lesson_date'] ?? '',
+                    '#'.$row['order_id'],
+                    $row['booking_status_label'],
+                    $row['payment_mode_label'],
+                    $row['learner_name'],
+                    $row['learner_email'] ?? '',
+                    $row['instructor_name'] ?? '',
+                    $row['package_name'],
+                    $money($row['booking_fee_pence']),
+                    $money($row['digital_fee_pence']),
+                    $money($row['test_pass_guarantee_pence']),
+                    $money($row['fees_and_guarantee_pence']),
+                    $money($row['lesson_pence']),
+                    $money($row['total_pence']),
+                ]), escape: '');
+            }
+
+            fclose($handle);
+        }, 'fees-and-guarantees-due-'.CarbonImmutable::now()->format('Y-m-d').'.csv', [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+
+    /**
+     * @return array{due_from: ?string, due_to: ?string, payment_mode: ?string, booking_status: ?string}
+     */
+    protected function feesAndGuaranteesDueFilters(Request $request): array
+    {
+        $validated = $request->validate([
+            'due_from' => ['nullable', 'date_format:Y-m-d'],
+            'due_to' => ['nullable', 'date_format:Y-m-d'],
+            'payment_mode' => ['nullable', 'string', Rule::in(['weekly', 'upfront'])],
+            'booking_status' => ['nullable', 'string', Rule::in(['active', 'pending'])],
+        ]);
+
+        return [
+            'due_from' => $validated['due_from'] ?? null,
+            'due_to' => $validated['due_to'] ?? null,
+            'payment_mode' => $validated['payment_mode'] ?? null,
+            'booking_status' => $validated['booking_status'] ?? null,
+        ];
+    }
+
+    /**
      * @return array{date_from: ?string, date_to: ?string, instructor_id: ?int, status: ?string}
      */
     protected function instructorStatusChangeFilters(Request $request): array
@@ -805,6 +905,13 @@ class ReportController extends Controller
                 'description' => 'Lessons kept in the pupil\'s booking to rebook later — chase the instructor to rebook them.',
                 'icon' => 'Archive',
                 'route' => route('reports.banked-lessons'),
+            ],
+            [
+                'key' => 'fees-and-guarantees-due',
+                'title' => 'Fees & Test Pass Guarantees Due',
+                'description' => 'Unpaid booking fees, digital fees and Pass Your Test Guarantees due to DRIVE, with lesson payments shown separately.',
+                'icon' => 'PoundSterling',
+                'route' => route('reports.fees-and-guarantees-due'),
             ],
             [
                 'key' => 'instructor-packages',
