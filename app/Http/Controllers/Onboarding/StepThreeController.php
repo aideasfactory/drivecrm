@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Onboarding;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Onboarding\StepThreeRequest;
+use App\Jobs\SyncBookingEnquiryToBirdJob;
 use App\Models\Instructor;
 use App\Models\Package;
 use App\Services\PackageService;
@@ -124,6 +125,7 @@ class StepThreeController extends Controller
         $enquiry->current_step = max($enquiry->current_step, 3);
         $enquiry->max_step_reached = max($enquiry->max_step_reached, 4);
         $enquiry->save();
+        SyncBookingEnquiryToBirdJob::dispatchSafely($enquiry);
 
         return redirect()->route('onboarding.step4', ['uuid' => $enquiry->id]);
     }
