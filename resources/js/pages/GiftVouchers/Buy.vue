@@ -26,8 +26,11 @@ const props = defineProps<{
     onboardingUrl: string
 }>()
 
+/** Highlighted as "Popular" and picked by default when it is on offer. */
+const POPULAR_AMOUNT_PENCE = 10000
+
 const form = useForm({
-    amount_pence: props.amounts[0]?.amount_pence ?? null as number | null,
+    amount_pence: (props.amounts.find((a) => a.amount_pence === POPULAR_AMOUNT_PENCE) ?? props.amounts[0])?.amount_pence ?? null as number | null,
     buyer_name: '',
     buyer_email: '',
     send_as_gift: false,
@@ -148,13 +151,13 @@ function submit(): void {
                         <form v-else class="space-y-6" novalidate @submit.prevent="submit">
                             <div class="space-y-2">
                                 <Label>Choose an amount <span class="text-destructive">*</span></Label>
-                                <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                                <div class="grid grid-cols-4 gap-2 pt-2 sm:grid-cols-7">
                                     <button
                                         v-for="amount in amounts"
                                         :key="amount.amount_pence"
                                         type="button"
                                         :aria-pressed="form.amount_pence === amount.amount_pence"
-                                        class="cursor-pointer rounded-lg border-2 p-3 text-center text-lg font-semibold tabular-nums transition"
+                                        class="relative cursor-pointer rounded-lg border-2 px-2 py-2.5 text-center text-base font-semibold tabular-nums transition"
                                         :class="
                                             form.amount_pence === amount.amount_pence
                                                 ? 'border-red-600 bg-red-50 text-red-700 shadow-sm dark:bg-red-950/40 dark:text-red-300'
@@ -162,7 +165,13 @@ function submit(): void {
                                         "
                                         @click="form.amount_pence = amount.amount_pence"
                                     >
-                                        {{ amount.label }}
+                                        <span
+                                            v-if="amount.amount_pence === POPULAR_AMOUNT_PENCE"
+                                            class="absolute -top-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-red-600 px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-tight tracking-wide text-white"
+                                        >
+                                            Popular
+                                        </span>
+                                        {{ amount.label.replace(/\.00$/, '') }}
                                     </button>
                                 </div>
                                 <p v-if="form.errors.amount_pence" class="text-sm text-destructive">{{ form.errors.amount_pence }}</p>

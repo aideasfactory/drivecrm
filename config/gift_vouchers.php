@@ -7,7 +7,8 @@ return [
     | Voucher amounts and their Stripe prices
     |--------------------------------------------------------------------------
     |
-    | The fixed voucher amounts (in pence) mapped to the Stripe Price ids Sam
+    | The fixed voucher amounts (in pence, £25 to £350 in £25 steps) mapped
+    | to the Stripe Price ids Sam
     | sets up in the main DRIVE Stripe account. An amount with no price id is
     | not offered on the voucher page. Each price must be a one-off GBP price
     | for exactly that amount; it is checked with Stripe before checkout.
@@ -15,13 +16,20 @@ return [
     */
 
     'prices' => [
-        2000 => env('GIFT_VOUCHER_PRICE_20'),
+        2500 => env('GIFT_VOUCHER_PRICE_25'),
         5000 => env('GIFT_VOUCHER_PRICE_50'),
         7500 => env('GIFT_VOUCHER_PRICE_75'),
         10000 => env('GIFT_VOUCHER_PRICE_100'),
+        12500 => env('GIFT_VOUCHER_PRICE_125'),
         15000 => env('GIFT_VOUCHER_PRICE_150'),
+        17500 => env('GIFT_VOUCHER_PRICE_175'),
         20000 => env('GIFT_VOUCHER_PRICE_200'),
+        22500 => env('GIFT_VOUCHER_PRICE_225'),
+        25000 => env('GIFT_VOUCHER_PRICE_250'),
+        27500 => env('GIFT_VOUCHER_PRICE_275'),
         30000 => env('GIFT_VOUCHER_PRICE_300'),
+        32500 => env('GIFT_VOUCHER_PRICE_325'),
+        35000 => env('GIFT_VOUCHER_PRICE_350'),
     ],
 
     /*
