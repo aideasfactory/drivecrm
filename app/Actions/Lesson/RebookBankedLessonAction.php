@@ -79,6 +79,12 @@ class RebookBankedLessonAction
                 ]);
             }
 
+            if ($lockedLesson->instructor_id !== $lesson->instructor_id) {
+                throw ValidationException::withMessages([
+                    'lesson' => 'This lesson has just moved to another instructor. Refresh to see it.',
+                ]);
+            }
+
             [$calendarItemId] = ($this->createDraftCalendarItems)($instructorId, $date, $startTime, $endTime, 1);
 
             $calendarItem = CalendarItem::query()->with('travelItem')->findOrFail($calendarItemId);
