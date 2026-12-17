@@ -61,7 +61,8 @@ class StepThreeController extends Controller
         // Only Drive packages (no instructor_id) are offered during onboarding —
         // instructor-owned packages must never appear here, even when an
         // instructor was selected in step 2. A promoted package ("Top Choice")
-        // comes first, then smallest first (1 lesson, then 5, 10...).
+        // comes first, then packages that can be paid weekly smallest first
+        // (5, 10, 20...), and single-lesson packages (pay in full only) last.
         $packageQuery = Package::query()
             ->whereNull('instructor_id')
             ->where('active', true);
@@ -72,7 +73,11 @@ class StepThreeController extends Controller
 
         $packages = $packageQuery
             ->get()
-            ->sortBy([['promoted', 'desc'], ['lessons_count', 'asc']])
+            ->sortBy([
+                ['promoted', 'desc'],
+                fn (Package $a, Package $b): int => $b->allowsWeeklyPayment() <=> $a->allowsWeeklyPayment(),
+                ['lessons_count', 'asc'],
+            ])
             ->values()
             ->map(function ($package) use ($uplift, $discount) {
                 $this->priceUpliftService->applyUpliftToPackage($package, $uplift);
@@ -96,6 +101,7 @@ class StepThreeController extends Controller
                     'total_with_fees' => '£'.number_format($pricing['total'] + $guaranteePence / 100, 2),
                     'test_pass_guarantee' => $guaranteePence > 0 ? '£'.number_format($guaranteePence / 100, 2) : null,
                     'weekly_payment' => '£'.number_format($pricing['weekly_payment'], 2),
+                    'allows_weekly_payment' => $package->allowsWeeklyPayment(),
                     'lessons_count' => $package->lessons_count,
                     'isIntroOffer' => $package->is_intro_offer,
                     'visible_to_pupils' => $package->isVisibleToPupils(),

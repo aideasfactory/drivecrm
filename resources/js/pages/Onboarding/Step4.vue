@@ -1,16 +1,16 @@
 <template>
-  <div class="min-h-screen">
+  <div class="onboarding-theme flex min-h-screen flex-col">
     <OnboardingHeader :current-step="4" :total-steps="6" :max-step-reached="maxStepReached" />
 
-    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <main class="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 lg:py-12">
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
         <!-- Left Sidebar -->
         <div class="lg:col-span-1 space-y-6 order-2 lg:order-1">
           <!-- Instructor Card -->
           <Card>
             <CardHeader>
-              <div class="flex items-start justify-between">
-                <CardTitle class="text-sm uppercase tracking-wide">Your Instructor</CardTitle>
+              <div class="flex items-center justify-between">
+                <CardTitle class="text-xs font-bold uppercase tracking-wider text-muted-foreground">Your instructor</CardTitle>
                 <Button
                   v-if="!showInstructorDropdown && selectedInstructor"
                   @click="showInstructorDropdown = true"
@@ -28,10 +28,10 @@
                 <div class="flex items-start space-x-4">
                   <Avatar class="h-16 w-16">
                     <AvatarImage v-if="selectedInstructor.avatar" :src="selectedInstructor.avatar" :alt="selectedInstructor.name" />
-                    <AvatarFallback class="text-lg font-semibold bg-primary text-primary-foreground">{{ getInitials(selectedInstructor.name) }}</AvatarFallback>
+                    <AvatarFallback class="text-lg font-bold bg-primary/10 text-primary">{{ getInitials(selectedInstructor.name) }}</AvatarFallback>
                   </Avatar>
                   <div class="flex-1">
-                    <h4 class="font-semibold mb-1">{{ selectedInstructor.name }}</h4>
+                    <h4 class="font-bold text-base mb-1">{{ selectedInstructor.name }}</h4>
                     <div class="flex items-center space-x-1 mb-2">
                       <div class="flex">
                         <Star
@@ -82,13 +82,13 @@
                 v-for="instructor in availableInstructors"
                 :key="instructor.id"
                 @click="selectInstructor(instructor)"
-                class="w-full cursor-pointer p-3 border-2 rounded-lg transition-colors text-left"
-                :class="selectedInstructor?.id === instructor.id ? 'border-primary bg-primary/5' : 'hover:border-primary'"
+                class="w-full cursor-pointer p-3 border rounded-xl transition-all text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                :class="selectedInstructor?.id === instructor.id ? 'border-primary bg-primary/5 ring-1 ring-primary' : 'hover:border-foreground/25 hover:shadow-sm'"
               >
                 <div class="flex items-start space-x-3">
                   <Avatar class="h-12 w-12 flex-shrink-0">
                     <AvatarImage v-if="instructor.avatar" :src="instructor.avatar" :alt="instructor.name" />
-                    <AvatarFallback class="text-sm font-semibold bg-primary text-primary-foreground">{{ getInitials(instructor.name) }}</AvatarFallback>
+                    <AvatarFallback class="text-sm font-bold bg-primary/10 text-primary">{{ getInitials(instructor.name) }}</AvatarFallback>
                   </Avatar>
                   <div class="flex-1 min-w-0">
                     <div class="flex items-center justify-between mb-1">
@@ -129,14 +129,14 @@
         </div>
 
         <!-- Main Content -->
-        <div class="lg:col-span-2 order-1 lg:order-2">
+        <div class="lg:col-span-2 order-1 lg:order-2 flex flex-col gap-6">
+          <StepIntro
+            :step="4"
+            title="Choose your start date"
+            description="Pick the day and time of your first lesson. Your package carries on weekly from there."
+          />
+
           <Card>
-            <CardHeader>
-              <CardTitle class="text-3xl">Choose your lesson start date</CardTitle>
-              <CardDescription class="text-lg">
-                Select when you'd like to begin your driving lessons. We'll coordinate exact times with your instructor after payment.
-              </CardDescription>
-            </CardHeader>
 
             <CardContent>
               <form @submit.prevent="submit" class="space-y-8">
@@ -153,16 +153,20 @@
                 <!-- Date Selection -->
                 <div>
                   <div class="flex items-center justify-between mb-4">
-                    <h3 class="text-lg font-semibold">Select a date for your lessons</h3>
+                    <h3 class="flex items-center gap-2 text-base font-bold">
+                      <span class="flex size-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">1</span>
+                      Pick a date
+                    </h3>
 
                     <Button
                       @click.prevent="showCalendarSheet = true"
                       type="button"
                       variant="outline"
                       size="sm"
+                      class="cursor-pointer"
                     >
-                      <Calendar class="mr-2 h-4 w-4" />
-                      Month View
+                      <Calendar class="h-4 w-4" />
+                      Month view
                     </Button>
                   </div>
 
@@ -178,18 +182,21 @@
                       <ChevronLeft class="h-4 w-4" />
                     </Button>
 
-                    <div class="flex-1 overflow-hidden">
-                      <div class="flex space-x-3">
-                        <div v-for="date in visibleDates" :key="date.dateString"
+                    <div class="flex-1 overflow-x-auto -my-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                      <div class="flex gap-2">
+                        <button v-for="date in visibleDates" :key="date.dateString"
+                             type="button"
+                             :disabled="!date.available"
+                             :aria-pressed="form.date === date.dateString"
                              @click="date.available && selectDate(date.dateString)"
-                             class="flex-shrink-0 p-4 border-2 rounded-lg text-center min-w-[100px] transition-colors"
+                             class="flex-1 shrink-0 min-w-[72px] rounded-xl border px-2 py-3 text-center transition-all outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                              :class="getDateClasses(date)">
-                          <div class="text-xs mb-1" :class="getDateTextClasses(date)">
+                          <div class="text-[11px] font-semibold uppercase tracking-wider" :class="getDateTextClasses(date)">
                             {{ date.dayName }}
                           </div>
-                          <div class="text-lg font-semibold" :class="getDateTextClasses(date)">{{ date.day }}</div>
+                          <div class="my-0.5 text-2xl font-black leading-none" :class="getDateTextClasses(date)">{{ date.day }}</div>
                           <div class="text-xs" :class="getDateTextClasses(date)">{{ date.monthName }}</div>
-                        </div>
+                        </button>
                       </div>
                     </div>
 
@@ -207,12 +214,13 @@
 
                 <!-- Time Slots -->
                 <div v-if="form.date">
-                  <h3 class="text-lg font-semibold mb-2">
-                    Available time slots{{ selectedInstructor ? ' with ' + selectedInstructor.first_name : '' }}
+                  <h3 class="flex items-center gap-2 text-base font-bold mb-1">
+                    <span class="flex size-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">2</span>
+                    Pick a time{{ selectedInstructor ? ' with ' + selectedInstructor.first_name : '' }}
                   </h3>
-                  <p class="text-sm text-muted-foreground mb-4">{{ formatSelectedDate }} • Select your preferred lesson times</p>
+                  <p class="text-sm text-muted-foreground mb-4 pl-8">{{ formatSelectedDate }}</p>
 
-                  <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+                  <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
                     <Button
                       v-for="slot in timeSlots"
                       :key="slot.id"
@@ -220,12 +228,12 @@
                       type="button"
                       :disabled="slot.booked"
                       :variant="form.calendar_item_id === slot.id ? 'default' : 'outline'"
-                      class="h-auto flex-col py-3"
+                      class="h-auto flex-col gap-0.5 rounded-xl py-3 cursor-pointer"
                     >
-                      <div class="font-medium">
+                      <div class="font-bold">
                         {{ slot.displayTime }}
                       </div>
-                      <div class="text-xs">
+                      <div class="text-xs font-normal opacity-80">
                         {{ getTimeSlotStatus(slot) }}
                       </div>
                     </Button>
@@ -321,24 +329,27 @@
                 </Alert>
 
                 <!-- Navigation -->
-                <div class="flex justify-between items-center pt-6 border-t">
-                  <Link :href="step3({ uuid: page.props.enquiry?.id || page.props.uuid }).url">
-                    <Button variant="outline" class="cursor-pointer">
-                      <ArrowLeft class="mr-2 h-4 w-4" />
-                      Back
-                    </Button>
-                  </Link>
+                <StepActions>
+                  <template #back>
+                    <Link :href="step3({ uuid: page.props.enquiry?.id || page.props.uuid }).url">
+                      <Button variant="ghost" size="lg" class="cursor-pointer">
+                        <ArrowLeft class="h-4 w-4" />
+                        Back
+                      </Button>
+                    </Link>
+                  </template>
 
                   <Button
                     type="submit"
+                    size="lg"
                     :disabled="!form.date || !form.calendar_item_id || form.processing"
-                    class="cursor-pointer"
+                    class="min-w-[160px] cursor-pointer"
                   >
-                    Next
-                    <Spinner v-if="form.processing" class="ml-2 h-4 w-4 animate-spin" />
-                    <ArrowRight v-if="!form.processing" class="ml-2 h-4 w-4" />
+                    Continue
+                    <Spinner v-if="form.processing" class="h-4 w-4 animate-spin" />
+                    <ArrowRight v-if="!form.processing" class="h-4 w-4" />
                   </Button>
-                </div>
+                </StepActions>
               </form>
             </CardContent>
           </Card>
@@ -415,6 +426,8 @@ import { toast } from '@/components/ui/toast'
 import OnboardingHeader from '@/components/Onboarding/OnboardingHeader.vue'
 import OnboardingLeftSidebar from '@/components/Onboarding/OnboardingLeftSidebar.vue'
 import OnboardingFooter from '@/components/Onboarding/OnboardingFooter.vue'
+import StepIntro from '@/components/Onboarding/StepIntro.vue'
+import StepActions from '@/components/Onboarding/StepActions.vue'
 import { clashPreview as clashPreviewRoute, step3 } from '@/routes/onboarding'
 import { availability as instructorAvailabilityRoute } from '@/routes/onboarding/instructor'
 import { store } from '@/routes/onboarding/step4'
@@ -719,12 +732,12 @@ function formatDateString(date) {
 
 function getDateClasses(date) {
   if (!date.available) {
-    return 'opacity-50 cursor-not-allowed'
+    return 'bg-muted/40 opacity-50 cursor-not-allowed'
   }
   if (form.date === date.dateString) {
-    return 'border-primary bg-primary/10 cursor-pointer'
+    return 'border-primary bg-primary shadow-md cursor-pointer'
   }
-  return 'hover:border-primary hover:bg-primary/5 cursor-pointer'
+  return 'bg-card hover:border-foreground/25 hover:shadow-sm cursor-pointer'
 }
 
 function getDateTextClasses(date) {
@@ -732,7 +745,7 @@ function getDateTextClasses(date) {
     return 'text-muted-foreground'
   }
   if (form.date === date.dateString) {
-    return 'text-primary'
+    return 'text-primary-foreground'
   }
   return ''
 }

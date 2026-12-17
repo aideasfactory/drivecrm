@@ -354,3 +354,22 @@
       font-family: var(--font-heading);
     }
   }
+/*
+  Public onboarding / booking flow surface.
+  The app theme uses the same cream for page and card, which made the learner
+  flow look flat. Inside .onboarding-theme cards and popovers are white so
+  they lift off the cream page; everything else keeps the brand tokens.
+*/
+html:not(.dark) .onboarding-theme {
+    --card: oklch(1 0 0);
+    --popover: oklch(1 0 0);
+    --border: oklch(0.9 0.008 95);
+    --input: oklch(0.84 0.012 95);
+    /* Neutral greys instead of the app's beige for panels, chips and hovers */
+    --muted: oklch(0.967 0.001 95);
+    --muted-foreground: oklch(0.52 0.006 95);
+    --secondary: oklch(0.95 0.001 95);
+    --secondary-foreground: oklch(0.3 0.006 95);
+    --accent: oklch(0.955 0.001 95);
+    --accent-foreground: oklch(0.2 0.004 95);
+}

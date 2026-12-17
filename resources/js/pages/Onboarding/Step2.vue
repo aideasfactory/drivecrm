@@ -1,8 +1,8 @@
 <template>
-  <div class="min-h-screen">
+  <div class="onboarding-theme flex min-h-screen flex-col">
     <OnboardingHeader :current-step="currentStep" :total-steps="totalSteps" :max-step-reached="maxStepReached" />
 
-    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <main class="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 lg:py-12">
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
         <!-- Left Sidebar -->
         <div class="lg:col-span-1 order-2 lg:order-1">
@@ -10,20 +10,19 @@
         </div>
 
         <!-- Main Content -->
-        <div class="lg:col-span-2 order-1 lg:order-2">
-          <Card>
-            <CardHeader>
-              <CardTitle class="text-3xl">Select your instructor</CardTitle>
-              <CardDescription class="text-lg">
-                Choose an instructor that suits your preferences and location
-              </CardDescription>
-            </CardHeader>
+        <div class="lg:col-span-2 order-1 lg:order-2 flex flex-col gap-6">
+          <StepIntro
+            :step="2"
+            title="Select your instructor"
+            description="These instructors cover your pick-up area. Choose the one that suits you best."
+          />
 
+          <Card>
             <CardContent>
-              <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+              <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
                 <!-- Map Section -->
-                <div class="order-2 lg:order-1">
-                  <div class="rounded-lg h-[500px] relative overflow-hidden">
+                <div class="order-2 xl:order-1">
+                  <div class="relative h-[320px] overflow-hidden rounded-xl border xl:h-[520px] xl:sticky xl:top-24">
                     <InstructorMap
                       v-if="googleMapsApiKey"
                       :api-key="googleMapsApiKey"
@@ -33,10 +32,10 @@
                       @instructor-selected="selectInstructor"
                       @map-loaded="onMapLoaded"
                     />
-                    <div v-else class="absolute inset-0 flex items-center justify-center">
+                    <div v-else class="absolute inset-0 flex items-center justify-center bg-muted/50">
                       <div class="text-center">
-                        <MapPin class="h-16 w-16 mx-auto mb-4" />
-                        <p>Map unavailable</p>
+                        <MapPin class="h-10 w-10 mx-auto mb-3 text-muted-foreground" />
+                        <p class="font-medium">Map unavailable</p>
                         <p class="text-sm text-muted-foreground">Google Maps API key not configured</p>
                       </div>
                     </div>
@@ -44,217 +43,171 @@
                 </div>
 
                 <!-- Instructor List Section -->
-                <div class="order-1 lg:order-2">
+                <div class="order-1 xl:order-2 min-w-0">
                   <!-- Transmission Filter -->
-                  <div class="mb-6 space-y-3">
-                    <h3 class="text-sm font-semibold">Transmission Type</h3>
-                    <div class="flex space-x-2">
-                      <Button
+                  <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+                    <p class="text-sm font-semibold">
+                      {{ filteredInstructors.length }} {{ filteredInstructors.length === 1 ? 'instructor' : 'instructors' }} near
+                      <span class="uppercase">{{ postcode }}</span>
+                    </p>
+                    <div class="inline-flex rounded-lg border bg-muted/50 p-1" role="group" aria-label="Transmission type">
+                      <button
                         v-for="filter in transmissionFilters"
                         :key="filter.value"
+                        type="button"
+                        :aria-pressed="selectedTransmission === filter.value"
+                        :class="[
+                          'cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold transition-colors',
+                          selectedTransmission === filter.value
+                            ? 'bg-card text-foreground shadow-sm'
+                            : 'text-muted-foreground hover:text-foreground',
+                        ]"
                         @click="setTransmissionFilter(filter.value)"
-                        :variant="selectedTransmission === filter.value ? 'default' : 'outline'"
-                        size="sm"
                       >
                         {{ filter.label }}
-                      </Button>
+                      </button>
                     </div>
                   </div>
 
-                  <!-- Available Instructors -->
-                  <div class="mb-4">
-                    <h3 class="text-sm font-semibold">Available Instructors</h3>
-                  </div>
-
                   <!-- Instructor Cards -->
-                  <div class="space-y-3">
-                    <!-- Priority Instructor Card -->
-                    <Card
+                  <div class="space-y-3" role="radiogroup" aria-label="Instructors">
+                    <div
                       v-for="instructor in displayedInstructors"
                       :key="instructor.id"
+                      role="radio"
+                      :aria-checked="selectedInstructor === instructor.id"
+                      tabindex="0"
                       :class="[
-                        'cursor-pointer transition-all relative overflow-hidden',
+                        'group relative cursor-pointer rounded-xl border bg-card p-4 transition-all outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
                         selectedInstructor === instructor.id
-                          ? 'ring-2 ring-primary border-primary'
-                          : '',
-                        instructor.priority
-                          ? 'bg-gradient-to-b from-red-400/5 via-red-500/10 to-red-600/20'
-                          : ''
+                          ? 'border-primary bg-primary/[0.03] ring-1 ring-primary shadow-sm'
+                          : 'hover:border-foreground/25 hover:shadow-sm',
                       ]"
                       @click="selectInstructor(instructor.id)"
+                      @keydown.enter.prevent="selectInstructor(instructor.id)"
+                      @keydown.space.prevent="selectInstructor(instructor.id)"
                     >
-                        <!-- Priority ribbon -->
-                        <div
-                          v-if="instructor.priority"
-                          class="absolute top-0 right-0 z-10"
+                      <div class="flex items-center gap-4">
+                        <Avatar class="size-14 shrink-0">
+                          <AvatarImage v-if="instructor.avatar" :src="instructor.avatar" :alt="instructor.name" />
+                          <AvatarFallback class="text-base font-bold bg-primary/10 text-primary">{{ getInitials(instructor.name) }}</AvatarFallback>
+                        </Avatar>
+
+                        <div class="min-w-0 flex-1">
+                          <TopChoiceBadge v-if="instructor.priority" class="mb-1.5">Top Pick</TopChoiceBadge>
+                          <h4 class="truncate text-base font-bold">{{ instructor.name }}</h4>
+                          <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                            <span
+                              v-for="transmission in transmissionsFor(instructor)"
+                              :key="transmission"
+                              class="inline-flex items-center gap-1"
+                            >
+                              <Car class="size-3.5" />
+                              {{ transmission === 'manual' ? 'Manual' : 'Automatic' }}
+                            </span>
+                            <span class="inline-flex items-center gap-1">
+                              <MapPin class="size-3.5" />
+                              Covers your area
+                            </span>
+                          </div>
+                          <p class="mt-2 inline-flex items-center gap-1.5 rounded-md bg-muted px-2 py-1 text-xs font-medium">
+                            <Calendar class="size-3.5 text-primary" />
+                            Next available: {{ instructor.next_available }}
+                          </p>
+                        </div>
+
+                        <span
+                          aria-hidden="true"
+                          :class="[
+                            'flex size-6 shrink-0 items-center justify-center rounded-full border-2 transition-colors',
+                            selectedInstructor === instructor.id
+                              ? 'border-primary bg-primary text-primary-foreground'
+                              : 'border-input group-hover:border-foreground/40',
+                          ]"
                         >
-                          <div class="bg-gradient-to-r from-amber-500 to-orange-600 text-white text-xs font-bold px-3 py-1 rounded-bl-lg flex items-center gap-1 shadow-md">
-                            <Flame class="h-3 w-3" />
-                            Top Pick
-                          </div>
-                        </div>
+                          <Check v-if="selectedInstructor === instructor.id" class="size-3.5" stroke-width="3" />
+                        </span>
+                      </div>
+                    </div>
 
-                        <CardContent class="pt-6">
-                          <div class="flex items-start space-x-3">
-                            <div class="relative">
-                              <Avatar class="h-16 w-16" :class="instructor.priority ? 'ring-2 ring-amber-400 ring-offset-2 ring-offset-background' : ''">
-                                <AvatarImage v-if="instructor.avatar" :src="instructor.avatar" :alt="instructor.name" />
-                                <AvatarFallback class="text-lg font-semibold bg-primary text-primary-foreground">{{ getInitials(instructor.name) }}</AvatarFallback>
-                              </Avatar>
-                            </div>
-
-                            <div class="flex-1 min-w-0">
-                              <div class="flex items-start justify-between mb-2">
-                                <div class="flex-1">
-                                  <div class="flex items-center space-x-2">
-                                    <h4 class="font-semibold text-base">{{ instructor.name }}</h4>
-                                    <!-- Info icon hidden for now
-                                    <Button
-                                      @click.stop="showInstructorInfo(instructor)"
-                                      variant="ghost"
-                                      size="sm"
-                                      class="h-auto p-1"
-                                    >
-                                      <Info class="h-4 w-4" />
-                                    </Button>
-                                    -->
-                                  </div>
-                                  <!-- Rating stars hidden for now
-                                  <div class="flex items-center space-x-2 mt-1">
-                                    <div class="flex items-center">
-                                      <div class="flex">
-                                        <Star
-                                          v-for="i in 5"
-                                          :key="i"
-                                          class="h-3 w-3"
-                                          :class="i <= Math.floor(instructor.rating) ? 'fill-yellow-400 text-yellow-400' : 'text-gray-300'"
-                                        />
-                                      </div>
-                                      <span class="text-xs ml-1">{{ instructor.rating }}</span>
-                                    </div>
-                                  </div>
-                                  -->
-
-                                  <div class="flex items-center space-x-1 mt-1">
-                                    <Badge
-                                      v-for="transmission in transmissionsFor(instructor)"
-                                      :key="transmission"
-                                      variant="secondary"
-                                      class="text-xs"
-                                    >
-                                      {{ transmission === 'manual' ? 'Manual' : 'Auto' }}
-                                    </Badge>
-                                    <Badge
-                                      v-if="instructor.priority"
-                                      variant="outline"
-                                      class="text-xs border-amber-400 text-amber-600 dark:text-amber-400"
-                                    >
-                                      Recommended
-                                    </Badge>
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div class="space-y-1 text-sm">
-                                <div class="flex items-center">
-                                  <MapPin class="mr-2 h-3 w-3" />
-                                  <span>Covers your area</span>
-                                </div>
-                                <div class="flex items-center font-medium">
-                                  <Calendar class="mr-2 h-3 w-3" />
-                                  <span>Next: {{ instructor.next_available }}</span>
-                                </div>
-                              </div>
-
-                              <Button
-                                @click.stop="selectInstructor(instructor.id)"
-                                :variant="selectedInstructor === instructor.id ? 'default' : 'secondary'"
-                                class="w-full mt-3"
-                                size="sm"
-                              >
-                                <Check v-if="selectedInstructor === instructor.id" class="mr-1 h-4 w-4" />
-                                {{ selectedInstructor === instructor.id ? 'Selected' : 'Select Instructor' }}
-                              </Button>
-                            </div>
-                          </div>
-                        </CardContent>
-                      </Card>
                     <!-- No instructors cover this postcode -->
-                    <Card v-if="instructors.length === 0">
-                      <CardContent class="pt-6 pb-8 text-center">
-                        <SearchX class="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
-                        <h4 class="font-semibold text-base mb-2">No instructors cover your area yet</h4>
-                        <p class="text-sm text-muted-foreground mb-6">
-                          We couldn't find an instructor covering {{ postcode }}. Double-check your
-                          postcode, or email us and we'll let you know as soon as an instructor
-                          becomes available in your area.
-                        </p>
-                        <div class="flex flex-col items-stretch gap-3 max-w-xs mx-auto">
-                          <Button @click="goBack" type="button" variant="outline" class="w-full">
-                            <ArrowLeft class="mr-2 h-4 w-4" />
-                            Change postcode
+                    <div v-if="instructors.length === 0" class="rounded-xl border border-dashed px-6 py-10 text-center">
+                      <span class="mx-auto mb-4 flex size-14 items-center justify-center rounded-full bg-muted">
+                        <SearchX class="size-7 text-muted-foreground" />
+                      </span>
+                      <h4 class="font-bold text-base mb-2">No instructors cover your area yet</h4>
+                      <p class="text-sm text-muted-foreground mb-6">
+                        We couldn't find an instructor covering {{ postcode }}. Double-check your
+                        postcode, or email us and we'll let you know as soon as an instructor
+                        becomes available in your area.
+                      </p>
+                      <div class="flex flex-col items-stretch gap-3 max-w-xs mx-auto">
+                        <Button @click="goBack" type="button" variant="outline" class="w-full">
+                          <ArrowLeft class="mr-2 h-4 w-4" />
+                          Change postcode
+                        </Button>
+                        <a :href="emailHref" class="block w-full">
+                          <Button type="button" class="w-full">
+                            <Mail class="mr-2 h-4 w-4" />
+                            Email {{ contact.email }}
                           </Button>
-                          <a :href="emailHref" class="block w-full">
-                            <Button type="button" class="w-full">
-                              <Mail class="mr-2 h-4 w-4" />
-                              Email {{ contact.email }}
-                            </Button>
-                          </a>
-                        </div>
-                      </CardContent>
-                    </Card>
+                        </a>
+                      </div>
+                    </div>
 
                     <!-- Instructors exist, but none match the transmission filter -->
-                    <Card v-else-if="filteredInstructors.length === 0">
-                      <CardContent class="pt-6 pb-8 text-center">
-                        <Users class="h-10 w-10 mx-auto mb-3 text-muted-foreground" />
-                        <h4 class="font-semibold text-base mb-1">No {{ selectedTransmission }} instructors available</h4>
-                        <p class="text-sm text-muted-foreground">Try a different transmission type above.</p>
-                      </CardContent>
-                    </Card>
+                    <div v-else-if="filteredInstructors.length === 0" class="rounded-xl border border-dashed px-6 py-8 text-center">
+                      <Users class="h-8 w-8 mx-auto mb-3 text-muted-foreground" />
+                      <h4 class="font-bold text-base mb-1">No {{ selectedTransmission }} instructors available</h4>
+                      <p class="text-sm text-muted-foreground">Try a different transmission type above.</p>
+                    </div>
                   </div>
 
                   <!-- Load More -->
-                  <div v-if="filteredInstructors.length > visibleCount" class="mt-4 text-center">
+                  <div v-if="filteredInstructors.length > visibleCount" class="mt-4">
                     <Button
                       @click="loadMoreInstructors"
-                      variant="link"
+                      variant="outline"
+                      class="w-full cursor-pointer"
                     >
-                      <ChevronDown class="mr-1 h-4 w-4" />
-                      Load more instructors ({{ filteredInstructors.length - visibleCount }} more)
+                      <ChevronDown class="h-4 w-4" />
+                      Show {{ filteredInstructors.length - visibleCount }} more
                     </Button>
                   </div>
                 </div>
               </div>
 
               <!-- Form Actions -->
-              <Separator class="mt-8" />
-              <div class="flex justify-between items-center pt-6">
-                <Button
-                  @click="goBack"
-                  variant="outline"
-                  class="cursor-pointer"
-                >
-                  <ArrowLeft class="mr-2 h-4 w-4" />
-                  Back
-                </Button>
+              <StepActions class="mt-8">
+                <template #back>
+                  <Button
+                    @click="goBack"
+                    variant="ghost"
+                    size="lg"
+                    class="cursor-pointer"
+                  >
+                    <ArrowLeft class="h-4 w-4" />
+                    Back
+                  </Button>
+                </template>
                 <Button
                   @click="submit"
                   :disabled="!selectedInstructor || form.processing"
-                  class="cursor-pointer"
+                  size="lg"
+                  class="min-w-[160px] cursor-pointer"
                 >
-                  Next
-                  <Spinner v-if="form.processing" class="ml-2 h-4 w-4 animate-spin" />
-                  <ArrowRight v-if="!form.processing" class="ml-2 h-4 w-4" />
+                  Continue
+                  <Spinner v-if="form.processing" class="h-4 w-4 animate-spin" />
+                  <ArrowRight v-if="!form.processing" class="h-4 w-4" />
                 </Button>
-              </div>
+              </StepActions>
             </CardContent>
           </Card>
         </div>
       </div>
     </main>
 
-    <OnboardingFooter copyright-text="© 2024 DRIVE Driving School" />
+    <OnboardingFooter />
 
     <!-- Instructor Info Dialog -->
     <Dialog v-model:open="showModal">
@@ -366,11 +319,10 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { usePage, useForm, router } from '@inertiajs/vue3'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
-import { Separator } from '@/components/ui/separator'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toast'
@@ -378,6 +330,9 @@ import InstructorMap from '@/components/Onboarding/InstructorMap.vue'
 import OnboardingHeader from '@/components/Onboarding/OnboardingHeader.vue'
 import OnboardingLeftSidebar from '@/components/Onboarding/OnboardingLeftSidebar.vue'
 import OnboardingFooter from '@/components/Onboarding/OnboardingFooter.vue'
+import StepIntro from '@/components/Onboarding/StepIntro.vue'
+import StepActions from '@/components/Onboarding/StepActions.vue'
+import TopChoiceBadge from '@/components/Onboarding/TopChoiceBadge.vue'
 import { useSchoolContact } from '@/composables/useSchoolContact'
 import {
   ArrowLeft,
@@ -395,7 +350,7 @@ import {
   Award,
   CircleCheck,
   Languages,
-  Flame,
+  Car,
   Mail,
   SearchX
 } from 'lucide-vue-next'

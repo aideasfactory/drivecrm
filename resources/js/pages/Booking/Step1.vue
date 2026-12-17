@@ -1,7 +1,7 @@
 <template>
-  <div class="min-h-screen">
+  <div class="onboarding-theme flex min-h-screen flex-col">
     <header class="sticky top-0 z-50">
-      <Card class="rounded-none border-b border-t-0 border-x-0">
+      <Card class="rounded-none border-b border-t-0 border-x-0 py-0 shadow-none bg-card/90 backdrop-blur">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div class="flex items-center justify-between h-16 w-full">
             <div class="flex-shrink-0 sm:min-w-[200px]">
