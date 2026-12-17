@@ -7,6 +7,7 @@ namespace App\Http\Requests\Api\V1;
 use App\Enums\PaymentMode;
 use App\Models\CalendarItem;
 use App\Support\LessonLength;
+use App\Support\UnscheduledLessons;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -32,6 +33,7 @@ class CreateOrderRequest extends FormRequest
             'end_time' => ['required_without:calendar_item_id', 'nullable', 'string', 'date_format:H:i', 'after:start_time'],
             'use_credit' => ['sometimes', 'boolean'],
             'expected_credit_pence' => ['sometimes', 'nullable', 'integer', 'min:0'],
+            UnscheduledLessons::CONFIRM_FIELD => ['sometimes', 'boolean'],
         ];
     }
 
@@ -61,6 +63,19 @@ class CreateOrderRequest extends FormRequest
                 if (LessonLength::isTooShort($this->input('start_time'), $this->input('end_time'))) {
                     $validator->errors()->add('end_time', LessonLength::TOO_SHORT_MESSAGE);
                 }
+            },
+            function (Validator $validator): void {
+                // Off until the app handles `errors.unscheduled_lessons` (config/lessons.php).
+                if (! config('lessons.unscheduled_lessons_check_in_app')) {
+                    return;
+                }
+
+                UnscheduledLessons::checkBooking(
+                    $validator,
+                    $this->user(),
+                    $this->route('student'),
+                    $this->boolean(UnscheduledLessons::CONFIRM_FIELD),
+                );
             },
         ];
     }

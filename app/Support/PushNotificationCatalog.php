@@ -90,6 +90,14 @@ final class PushNotificationCatalog
                 'trigger' => 'A lesson is marked as paid: a weekly lesson invoice or first weekly payment succeeds, or a pay-in-full booking is paid.',
             ],
             [
+                'key' => 'lesson_booked_by_office',
+                'name' => 'Lesson booked by Head Office',
+                'audience' => 'instructor',
+                'title' => 'New lesson booked',
+                'body' => 'Head Office has booked {pupil} in with you on {date}, {time}.',
+                'trigger' => 'Head Office books one of a pupil\'s unscheduled lessons into the instructor\'s diary (Transfer Student → Book this slot).',
+            ],
+            [
                 'key' => 'lesson_deletion_approved',
                 'name' => 'Lesson deletion approved',
                 'audience' => 'instructor',
