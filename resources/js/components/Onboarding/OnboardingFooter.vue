@@ -1,36 +1,25 @@
 <template>
-  <footer :class="marginClass">
-    <Card class="rounded-none border-x-0 border-b-0">
-      <CardContent class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        <div class="flex flex-col md:flex-row justify-between items-center gap-4">
-          <!-- Copyright -->
-          <div class="text-sm">
-            {{ copyrightText }}
-          </div>
+  <footer :class="['border-t', marginClass]">
+    <div class="max-w-7xl mx-auto flex flex-col items-center justify-between gap-3 px-4 py-6 text-sm text-muted-foreground sm:px-6 md:flex-row lg:px-8">
+      <p>{{ copyrightText }}</p>
 
-          <!-- Links -->
-          <div class="flex items-center space-x-6">
-            <a
-              v-for="(link, index) in links"
-              :key="index"
-              :href="hrefFor(link)"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-sm cursor-pointer hover:underline"
-            >
-              {{ link }}
-            </a>
-          </div>
-
-        </div>
-      </CardContent>
-    </Card>
+      <nav class="flex flex-wrap items-center justify-center gap-x-6 gap-y-2" aria-label="Legal">
+        <a
+          v-for="(link, index) in links"
+          :key="index"
+          :href="hrefFor(link)"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="transition-colors hover:text-foreground"
+        >
+          {{ link }}
+        </a>
+      </nav>
+    </div>
   </footer>
 </template>
 
 <script setup lang="ts">
-import { Card, CardContent } from '@/components/ui/card'
-
 interface Props {
   copyrightText?: string
   links?: string[]
@@ -38,9 +27,9 @@ interface Props {
 }
 
 withDefaults(defineProps<Props>(), {
-  copyrightText: '© 2024 DRIVE Academy',
+  copyrightText: `© ${new Date().getFullYear()} DRIVE Driving School`,
   links: () => ['Terms & Conditions', 'Privacy Policy', 'Cookies'],
-  marginClass: 'mt-16'
+  marginClass: 'mt-auto'
 })
 
 const policyHrefs: Record<string, string> = {

@@ -1,8 +1,8 @@
 <template>
-  <div class="min-h-screen">
+  <div class="onboarding-theme flex min-h-screen flex-col">
     <OnboardingHeader :current-step="5" :total-steps="6" :max-step-reached="maxStepReached" />
 
-    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <main class="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 lg:py-12">
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
         <!-- Left Sidebar -->
         <div class="min-w-0 lg:col-span-1 order-2 lg:order-1">
@@ -10,153 +10,127 @@
         </div>
 
         <!-- Main Content -->
-        <div class="min-w-0 lg:col-span-2 order-1 lg:order-2">
-          <Card class="min-w-0">
-            <CardHeader class="px-4 sm:px-6">
-              <CardTitle class="text-3xl">Review your booking</CardTitle>
-              <CardDescription class="text-lg">
-                Please review all details before proceeding to payment. You can edit any section if needed.
-              </CardDescription>
-            </CardHeader>
+        <div class="min-w-0 lg:col-span-2 order-1 lg:order-2 flex flex-col gap-6">
+          <StepIntro
+            :step="5"
+            title="Review your booking"
+            description="Check everything looks right before payment. You can change any section."
+          />
 
+          <Card class="min-w-0">
             <CardContent class="px-4 sm:px-6">
               <form novalidate @submit.prevent="submit" class="space-y-6">
-                <!-- Instructor Summary -->
-                <Card>
-                  <CardHeader class="px-4 sm:px-6">
-                    <div class="flex items-center justify-between gap-2">
-                      <CardTitle>Your Instructor</CardTitle>
-                      <Link :href="step2({ uuid: uuid }).url">
-                        <Button variant="link" size="sm">
-                          Edit
-                        </Button>
-                      </Link>
-                    </div>
-                  </CardHeader>
-                  <CardContent class="px-4 sm:px-6">
-                    <div class="flex items-start gap-4">
-                      <Avatar class="h-16 w-16 shrink-0">
-                        <AvatarImage v-if="instructor?.avatar" :src="instructor.avatar" :alt="instructor.name" />
-                        <AvatarFallback class="text-lg font-semibold bg-primary text-primary-foreground">{{ getInitials(instructor?.name) }}</AvatarFallback>
-                      </Avatar>
-                      <div class="min-w-0 flex-1">
-                        <h4 class="font-semibold">{{ instructor?.name || 'No instructor selected' }}</h4>
-                        <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-                          <span class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap">
-                            <Car class="h-4 w-4 shrink-0" />
-                            {{ transmissionLabel }}
-                          </span>
-                          <span class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap">
-                            <Star class="h-4 w-4 shrink-0 fill-yellow-400 text-yellow-400" />
-                            {{ ratingLabel }}
-                          </span>
-                        </div>
+                <!-- Booking summary -->
+                <ul class="divide-y rounded-xl border">
+                  <!-- Instructor -->
+                  <li class="flex items-center gap-4 p-4">
+                    <Avatar class="size-12 shrink-0">
+                      <AvatarImage v-if="instructor?.avatar" :src="instructor.avatar" :alt="instructor.name" />
+                      <AvatarFallback class="font-bold bg-primary/10 text-primary">{{ getInitials(instructor?.name) }}</AvatarFallback>
+                    </Avatar>
+                    <div class="min-w-0 flex-1">
+                      <p class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Instructor</p>
+                      <p class="truncate font-bold">{{ instructor?.name || 'No instructor selected' }}</p>
+                      <div class="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                        <span class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap">
+                          <Car class="size-3.5 shrink-0" />
+                          {{ transmissionLabel }}
+                        </span>
+                        <span class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap">
+                          <Star class="size-3.5 shrink-0 fill-yellow-400 text-yellow-400" />
+                          {{ ratingLabel }}
+                        </span>
                       </div>
                     </div>
-                  </CardContent>
-                </Card>
+                    <Link :href="step2({ uuid: uuid }).url" class="shrink-0">
+                      <Button variant="ghost" size="sm" class="cursor-pointer">
+                        <Pencil class="size-3.5" />
+                        Edit
+                      </Button>
+                    </Link>
+                  </li>
 
-                <!-- Package Summary -->
-                <Card>
-                  <CardHeader class="px-4 sm:px-6">
-                    <div class="flex items-center justify-between gap-2">
-                      <CardTitle>Package Details</CardTitle>
-                      <Link :href="step3({ uuid: uuid }).url">
-                        <Button variant="link" size="sm">
-                          Edit
-                        </Button>
-                      </Link>
+                  <!-- Package -->
+                  <li class="flex items-center gap-4 p-4">
+                    <span class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">
+                      <Package class="size-5" />
+                    </span>
+                    <div class="min-w-0 flex-1">
+                      <p class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Package</p>
+                      <p class="truncate font-bold">{{ package?.name || 'No package selected' }}</p>
+                      <p class="text-xs text-muted-foreground">{{ lessonLabel(package?.lessons_count) }}</p>
                     </div>
-                  </CardHeader>
-                  <CardContent class="px-4 sm:px-6">
-                    <div class="flex items-start justify-between gap-3">
-                      <div class="min-w-0">
-                        <h4 class="font-semibold">{{ package?.name || 'No package selected' }}</h4>
-                        <p class="text-sm text-muted-foreground">{{ lessonLabel(package?.lessons_count) }}</p>
-                      </div>
-                      <div class="shrink-0 text-right">
-                        <div class="text-xl font-bold">{{ upfrontTotal }}</div>
-                        <div class="text-sm text-muted-foreground">
-                          incl. booking &amp; digital fees<template v-if="testPassGuarantee?.mandatory"> &amp; Pass Your Test Guarantee</template>
-                        </div>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
+                    <Link :href="step3({ uuid: uuid }).url" class="shrink-0">
+                      <Button variant="ghost" size="sm" class="cursor-pointer">
+                        <Pencil class="size-3.5" />
+                        Edit
+                      </Button>
+                    </Link>
+                  </li>
 
-                <!-- Schedule Summary -->
-                <Card>
-                  <CardHeader class="px-4 sm:px-6">
-                    <div class="flex items-center justify-between gap-2">
-                      <CardTitle>Start Date & Time</CardTitle>
-                      <Link :href="step4({ uuid: uuid }).url">
-                        <Button variant="link" size="sm">
-                          Edit
-                        </Button>
-                      </Link>
+                  <!-- Schedule -->
+                  <li class="flex items-center gap-4 p-4">
+                    <span class="flex size-12 shrink-0 flex-col items-center justify-center rounded-xl bg-primary text-primary-foreground">
+                      <span class="text-lg font-black leading-none">{{ selectedDay }}</span>
+                    </span>
+                    <div class="min-w-0 flex-1">
+                      <p class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">First lesson</p>
+                      <p class="font-bold">{{ formatDate(schedule?.date) }}</p>
+                      <p class="text-xs text-muted-foreground">{{ formatTimeSlot(schedule?.start_time, schedule?.end_time) }}</p>
                     </div>
-                  </CardHeader>
-                  <CardContent class="px-4 sm:px-6">
-                    <div class="flex items-center gap-4">
-                      <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-primary font-semibold text-primary-foreground">
-                        {{ selectedDay }}
-                      </div>
-                      <div class="min-w-0">
-                        <h4 class="font-semibold">{{ formatDate(schedule?.date) }}</h4>
-                        <p class="text-sm text-muted-foreground">{{ formatTimeSlot(schedule?.start_time, schedule?.end_time) }}</p>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
+                    <Link :href="step4({ uuid: uuid }).url" class="shrink-0">
+                      <Button variant="ghost" size="sm" class="cursor-pointer">
+                        <Pencil class="size-3.5" />
+                        Edit
+                      </Button>
+                    </Link>
+                  </li>
 
-                <!-- Contact Details -->
-                <Card>
-                  <CardHeader class="px-4 sm:px-6">
-                    <div class="flex items-center justify-between gap-2">
-                      <CardTitle>Contact Details</CardTitle>
-                      <Link :href="step1({ uuid: uuid }).url">
-                        <Button variant="link" size="sm">
-                          Edit
-                        </Button>
-                      </Link>
+                  <!-- Contact -->
+                  <li class="flex items-start gap-4 p-4">
+                    <span class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">
+                      <UserRound class="size-5" />
+                    </span>
+                    <div class="min-w-0 flex-1">
+                      <p class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Contact details</p>
+                      <p class="font-bold">{{ learner?.is_self ? 'You' : (learner?.first_name + ' ' + learner?.last_name) }}</p>
+                      <p class="truncate text-xs text-muted-foreground">{{ contact?.email }}</p>
+                      <p class="text-xs text-muted-foreground">{{ contact?.phone }}</p>
                     </div>
-                  </CardHeader>
-                  <CardContent class="space-y-6 px-4 sm:px-6">
-                    <div class="grid grid-cols-2 gap-4">
-                      <div>
-                        <p class="text-sm text-muted-foreground mb-1">Name</p>
-                        <p class="font-medium">{{ learner?.is_self ? 'You' : (learner?.first_name + ' ' + learner?.last_name) }}</p>
-                      </div>
-                      <div>
-                        <p class="text-sm text-muted-foreground mb-1">Phone</p>
-                        <p class="font-medium">{{ contact?.phone }}</p>
-                      </div>
-                      <div>
-                        <p class="text-sm text-muted-foreground mb-1">Email</p>
-                        <p class="font-medium">{{ contact?.email }}</p>
-                      </div>
-                    </div>
+                    <Link :href="step1({ uuid: uuid }).url" class="shrink-0">
+                      <Button variant="ghost" size="sm" class="cursor-pointer">
+                        <Pencil class="size-3.5" />
+                        Edit
+                      </Button>
+                    </Link>
+                  </li>
+                </ul>
 
-                    <Separator />
-
-                    <div class="flex items-start space-x-3">
+                <!-- Booking for someone else -->
+                <div class="space-y-4">
+                    <label
+                      for="booking-for-someone-else"
+                      :class="[
+                        'flex cursor-pointer items-center gap-3 rounded-xl border p-4 transition-colors',
+                        isBookingForSomeoneElse ? 'border-primary/40 bg-primary/5' : 'hover:bg-muted/50',
+                      ]"
+                    >
                       <input
                         type="checkbox"
                         v-model="isBookingForSomeoneElse"
                         id="booking-for-someone-else"
-                        class="h-4 w-4 mt-1 rounded border-input text-primary focus:ring-2 focus:ring-ring focus:ring-offset-2 cursor-pointer"
+                        class="size-4 shrink-0 cursor-pointer rounded accent-primary"
                       />
-                      <Label for="booking-for-someone-else" class="font-medium cursor-pointer pt-1.5">
-                        I'm booking for someone else
-                      </Label>
-                    </div>
+                      <span class="flex-1">
+                        <span class="block text-sm font-semibold">I'm booking for someone else</span>
+                        <span class="block text-xs text-muted-foreground">Add the learner's details so their instructor can contact them</span>
+                      </span>
+                      <Users class="size-5 shrink-0 text-muted-foreground" />
+                    </label>
 
-                    <div v-if="isBookingForSomeoneElse">
-                      <Card>
-                        <CardHeader>
-                          <CardTitle class="text-base">Learner Details</CardTitle>
-                        </CardHeader>
-                        <CardContent class="space-y-4">
+                    <div v-if="isBookingForSomeoneElse" class="rounded-xl border bg-muted/30 p-4 sm:p-5">
+                        <h4 class="mb-4 text-sm font-bold">Learner details</h4>
+                        <div class="space-y-4">
                           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                             <div>
                               <Label for="learner-first-name">First Name</Label>
@@ -255,11 +229,9 @@
                               </p>
                             </div>
                           </div>
-                        </CardContent>
-                      </Card>
+                        </div>
                     </div>
-                  </CardContent>
-                </Card>
+                </div>
 
                 <!-- Promo Code (hidden for now) -->
                 <div v-if="showPromoCode" class="flex items-center space-x-4 pt-6 border-t">
@@ -278,47 +250,49 @@
                 </p>
 
                 <!-- Pricing Summary -->
-                <Alert>
-                  <AlertTitle class="text-lg">Pricing Summary</AlertTitle>
-                  <AlertDescription>
-                    <div class="space-y-3 mt-4 w-full">
-                      <div class="flex items-start justify-between gap-3">
-                        <span class="min-w-0">{{ package?.name }} ({{ lessonLabel(package?.lessons_count) }})</span>
-                        <span class="shrink-0 font-medium">£{{ pricing?.package_price ?? '0.00' }}</span>
-                      </div>
-                      <div class="flex items-start justify-between gap-3">
-                        <span class="min-w-0">Booking fee</span>
-                        <span class="shrink-0 font-medium">£{{ pricing?.booking_fee ?? '0.00' }}</span>
-                      </div>
-                      <div class="flex items-start justify-between gap-3">
-                        <span class="min-w-0">Digital fee ({{ lessonLabel(package?.lessons_count) }})</span>
-                        <span class="shrink-0 font-medium">£{{ pricing?.digital_fee ?? '0.00' }}</span>
-                      </div>
-                      <div v-if="promoDiscount" class="flex items-start justify-between gap-3 text-green-600">
-                        <span class="min-w-0">Promo discount</span>
-                        <span class="shrink-0 font-medium">-£{{ promoDiscount }}.00</span>
-                      </div>
-                      <div v-if="pricing?.uuid_discount" class="flex items-start justify-between gap-3 text-green-600">
-                        <span class="min-w-0">Discount ({{ pricing?.uuid_discount_summary }} — {{ discount?.code || pricing?.uuid_discount_label }})</span>
-                        <span class="shrink-0 font-medium">-£{{ pricing?.uuid_discount }}</span>
-                      </div>
-                      <div v-if="testPassGuarantee" class="flex items-start justify-between gap-3">
-                        <TestPassGuaranteeInfo class="min-w-0" />
-                        <span class="shrink-0 font-medium">
-                          {{ testPassGuarantee.mandatory ? `£${testPassGuarantee.price}` : `Optional, £${testPassGuarantee.price}` }}
-                        </span>
-                      </div>
-                      <Separator />
-                      <div class="flex items-start justify-between gap-3">
-                        <span class="min-w-0 text-lg font-semibold">Total</span>
-                        <span class="shrink-0 text-xl font-bold">{{ upfrontTotal }}</span>
-                      </div>
-                      <div class="text-sm text-muted-foreground">
-                        Or pay <span class="font-semibold">£{{ pricing?.weekly_payment ?? '0.00' }} weekly</span><template v-if="testPassGuarantee?.mandatory"> (+ £{{ testPassGuarantee.price }} guarantee with the first payment)</template>
-                      </div>
+                <section class="rounded-xl border bg-muted/30 p-4 sm:p-5" aria-labelledby="pricing-summary-heading">
+                  <h3 id="pricing-summary-heading" class="mb-4 text-base font-bold">Price breakdown</h3>
+                  <dl class="space-y-2.5 text-sm">
+                    <div class="flex items-start justify-between gap-3">
+                      <dt class="min-w-0 text-muted-foreground">{{ package?.name }} ({{ lessonLabel(package?.lessons_count) }})</dt>
+                      <dd class="shrink-0 font-medium">£{{ pricing?.package_price ?? '0.00' }}</dd>
                     </div>
-                  </AlertDescription>
-                </Alert>
+                    <div class="flex items-start justify-between gap-3">
+                      <dt class="min-w-0 text-muted-foreground">Booking fee</dt>
+                      <dd class="shrink-0 font-medium">£{{ pricing?.booking_fee ?? '0.00' }}</dd>
+                    </div>
+                    <div class="flex items-start justify-between gap-3">
+                      <dt class="min-w-0 text-muted-foreground">Digital fee ({{ lessonLabel(package?.lessons_count) }})</dt>
+                      <dd class="shrink-0 font-medium">£{{ pricing?.digital_fee ?? '0.00' }}</dd>
+                    </div>
+                    <div v-if="promoDiscount" class="flex items-start justify-between gap-3 text-green-600">
+                      <dt class="min-w-0">Promo discount</dt>
+                      <dd class="shrink-0 font-medium">-£{{ promoDiscount }}.00</dd>
+                    </div>
+                    <div v-if="pricing?.uuid_discount" class="flex items-start justify-between gap-3 text-green-600">
+                      <dt class="min-w-0">Discount ({{ pricing?.uuid_discount_summary }} — {{ discount?.code || pricing?.uuid_discount_label }})</dt>
+                      <dd class="shrink-0 font-medium">-£{{ pricing?.uuid_discount }}</dd>
+                    </div>
+                    <div v-if="testPassGuarantee" class="flex items-start justify-between gap-3">
+                      <dt class="min-w-0 text-muted-foreground"><TestPassGuaranteeInfo /></dt>
+                      <dd class="shrink-0 font-medium">
+                        {{ testPassGuarantee.mandatory ? `£${testPassGuarantee.price}` : `Optional, £${testPassGuarantee.price}` }}
+                      </dd>
+                    </div>
+                  </dl>
+                  <div class="mt-4 flex items-end justify-between gap-3 border-t pt-4">
+                    <div>
+                      <p class="text-base font-bold">Total</p>
+                      <p class="text-xs text-muted-foreground">
+                        incl. booking &amp; digital fees<template v-if="testPassGuarantee?.mandatory"> &amp; Pass Your Test Guarantee</template>
+                      </p>
+                    </div>
+                    <p class="shrink-0 text-2xl font-black tracking-tight">{{ upfrontTotal }}</p>
+                  </div>
+                  <p class="mt-3 rounded-lg bg-card px-3 py-2 text-sm text-muted-foreground">
+                    Or pay <span class="font-semibold text-foreground">£{{ pricing?.weekly_payment ?? '0.00' }} weekly</span><template v-if="testPassGuarantee?.mandatory"> (+ £{{ testPassGuarantee.price }} guarantee with the first payment)</template>
+                  </p>
+                </section>
 
                 <p v-if="otherErrorMessage" role="alert" class="flex items-start text-sm text-destructive">
                   <AlertCircle class="mr-1 mt-0.5 h-4 w-4 shrink-0" />
@@ -326,24 +300,27 @@
                 </p>
 
                 <!-- Form Actions -->
-                <div class="flex w-full min-w-0 flex-col gap-3 border-t pt-6 sm:flex-row sm:items-center sm:justify-between">
-                  <Link :href="step4({ uuid: uuid }).url" class="w-full sm:w-auto">
-                    <Button variant="outline" class="w-full cursor-pointer sm:w-auto">
-                      <ArrowLeft class="mr-2 h-4 w-4" />
-                      Back
-                    </Button>
-                  </Link>
+                <StepActions>
+                  <template #back>
+                    <Link :href="step4({ uuid: uuid }).url">
+                      <Button variant="ghost" size="lg" class="cursor-pointer">
+                        <ArrowLeft class="h-4 w-4" />
+                        Back
+                      </Button>
+                    </Link>
+                  </template>
 
                   <Button
                     type="submit"
+                    size="lg"
                     :disabled="form.processing"
-                    class="h-auto w-full max-w-full cursor-pointer whitespace-normal px-4 py-2 text-center sm:h-9 sm:w-auto sm:whitespace-nowrap"
+                    class="h-auto min-h-10 max-w-full cursor-pointer whitespace-normal py-2 text-center"
                   >
-                    <Spinner v-if="form.processing" class="mr-2 h-4 w-4 animate-spin" />
-                    Confirm & Continue to Payment
-                    <ArrowRight v-if="!form.processing" class="ml-2 h-4 w-4" />
+                    <Spinner v-if="form.processing" class="h-4 w-4 animate-spin" />
+                    Confirm &amp; continue to payment
+                    <ArrowRight v-if="!form.processing" class="h-4 w-4" />
                   </Button>
-                </div>
+                </StepActions>
               </form>
             </CardContent>
           </Card>
@@ -374,10 +351,12 @@ import { toast } from '@/components/ui/toast'
 import OnboardingHeader from '@/components/Onboarding/OnboardingHeader.vue'
 import OnboardingLeftSidebar from '@/components/Onboarding/OnboardingLeftSidebar.vue'
 import OnboardingFooter from '@/components/Onboarding/OnboardingFooter.vue'
+import StepIntro from '@/components/Onboarding/StepIntro.vue'
+import StepActions from '@/components/Onboarding/StepActions.vue'
 import TestPassGuaranteeInfo from '@/components/Shared/TestPassGuaranteeInfo.vue'
 import { step1, step2, step3, step4 } from '@/routes/onboarding'
 import { store } from '@/routes/onboarding/step5'
-import { AlertCircle, ArrowLeft, ArrowRight, Car, Star } from 'lucide-vue-next'
+import { AlertCircle, ArrowLeft, ArrowRight, Car, Package, Pencil, Star, UserRound, Users } from 'lucide-vue-next'
 import {
   focusFirstError,
   todayIsoDate,
