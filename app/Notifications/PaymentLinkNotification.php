@@ -42,9 +42,13 @@ class PaymentLinkNotification extends Notification implements ShouldQueue
         $instructor = $order->instructor;
         $firstLesson = $order->lessons()->orderBy('date')->first();
         $firstWeeklyPayment = $order->isWeekly() ? $order->firstLessonPayment() : null;
-        $totalFormatted = $firstWeeklyPayment
-            ? '£'.number_format($firstWeeklyPayment->amount_pence / 100, 2)
-            : $order->formatted_amount_paid;
+        // Pay in full with gift credit: the link only charges what is left
+        $giftCreditPence = $firstWeeklyPayment ? 0 : (int) $order->credit_applied_pence;
+        $totalFormatted = match (true) {
+            $firstWeeklyPayment !== null => '£'.number_format($firstWeeklyPayment->amount_pence / 100, 2),
+            $giftCreditPence > 0 => '£'.number_format($order->amountDueByCardPence() / 100, 2),
+            default => $order->formatted_amount_paid,
+        };
         $costBreakdown = $firstWeeklyPayment
             ? $firstWeeklyPayment->costBreakdownPlaceholders()
             : $order->costBreakdownPlaceholders();
@@ -59,6 +63,7 @@ class PaymentLinkNotification extends Notification implements ShouldQueue
                 'lessons_count' => $order->package_lessons_count,
                 'instructor_name' => $instructor->user->name,
                 ...$costBreakdown,
+                'gift_credit' => $giftCreditPence > 0 ? '£'.number_format($giftCreditPence / 100, 2) : '',
                 'total' => $totalFormatted,
                 'first_lesson_date' => $firstLesson ? Carbon::parse($firstLesson->date)->format('l, j F Y') : '',
                 'lesson_details' => $order->lessonDetailsList(),

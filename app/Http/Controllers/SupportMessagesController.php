@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Enums\UserRole;
 use App\Http\Requests\SendSupportReplyRequest;
 use App\Models\Message;
 use App\Models\User;
@@ -16,6 +17,9 @@ use Inertia\Response;
 
 class SupportMessagesController extends Controller
 {
+    /** @var list<string> */
+    public const SENDER_FILTERS = ['all', 'learners', 'instructors'];
+
     public function __construct(
         protected MessageService $messageService,
         protected SupportTicketService $supportTicketService
@@ -27,12 +31,21 @@ class SupportMessagesController extends Controller
 
         $annotated = $this->supportTicketService->getAnnotatedConversations();
 
-        $folder = $request->string('folder')->toString() === 'archived' ? 'archived' : 'inbox';
+        $folder = $request->input('folder') === 'archived' ? 'archived' : 'inbox';
+        $sender = $this->resolveSenderFilter($request);
 
         $partitioned = $annotated->partition(fn (array $c): bool => $c['is_archived'] === false);
         [$inbox, $archived] = [$partitioned[0]->values(), $partitioned[1]->values()];
 
-        $conversations = ($folder === 'archived' ? $archived : $inbox)
+        $folderConversations = $folder === 'archived' ? $archived : $inbox;
+
+        $senderCounts = collect(self::SENDER_FILTERS)
+            ->mapWithKeys(fn (string $filter): array => [
+                $filter => $folderConversations->filter(fn (array $c): bool => $this->matchesSender($c['user'], $filter))->count(),
+            ]);
+
+        $conversations = $folderConversations
+            ->filter(fn (array $c): bool => $this->matchesSender($c['user'], $sender))
             ->map(fn (array $c): array => [
                 'user' => [
                     'id' => $c['user']->id,
@@ -80,8 +93,10 @@ class SupportMessagesController extends Controller
             'selectedIsArchived' => $selectedIsArchived,
             'thread' => $thread,
             'folder' => $folder,
-            'inboxCount' => $inbox->count(),
-            'archivedCount' => $archived->count(),
+            'sender' => $sender,
+            'senderCounts' => $senderCounts,
+            'inboxCount' => $inbox->filter(fn (array $c): bool => $this->matchesSender($c['user'], $sender))->count(),
+            'archivedCount' => $archived->filter(fn (array $c): bool => $this->matchesSender($c['user'], $sender))->count(),
         ]);
     }
 
@@ -101,7 +116,7 @@ class SupportMessagesController extends Controller
         $this->supportTicketService->archive($request->user(), $user);
 
         return redirect()
-            ->route('support-messages.index')
+            ->route('support-messages.index', $this->senderQuery($request))
             ->with('success', 'Ticket closed.');
     }
 
@@ -110,7 +125,38 @@ class SupportMessagesController extends Controller
         $this->supportTicketService->reopen($user);
 
         return redirect()
-            ->route('support-messages.index')
+            ->route('support-messages.index', $this->senderQuery($request))
             ->with('success', 'Ticket reopened.');
+    }
+
+    private function resolveSenderFilter(Request $request): string
+    {
+        $sender = $request->input('sender');
+
+        return is_string($sender) && in_array($sender, self::SENDER_FILTERS, true) ? $sender : 'all';
+    }
+
+    /**
+     * Keep a non-default sender filter across redirects back to the inbox.
+     *
+     * @return array<string, string>
+     */
+    private function senderQuery(Request $request): array
+    {
+        $sender = $this->resolveSenderFilter($request);
+
+        return $sender === 'all' ? [] : ['sender' => $sender];
+    }
+
+    /**
+     * Whether the conversation participant's account type matches the sender filter.
+     */
+    private function matchesSender(User $participant, string $filter): bool
+    {
+        return match ($filter) {
+            'learners' => $participant->role === UserRole::STUDENT,
+            'instructors' => $participant->role === UserRole::INSTRUCTOR,
+            default => true,
+        };
     }
 }

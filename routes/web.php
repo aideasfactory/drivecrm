@@ -10,6 +10,8 @@ use App\Http\Controllers\DiscountCodeController;
 use App\Http\Controllers\EmailTemplateController;
 use App\Http\Controllers\EnquiryController;
 use App\Http\Controllers\GetAppController;
+use App\Http\Controllers\GiftVoucherController;
+use App\Http\Controllers\GiftVoucherPurchaseController;
 use App\Http\Controllers\HazardPerceptionVideoController;
 use App\Http\Controllers\Hmrc\Archive\ArchiveController;
 use App\Http\Controllers\Hmrc\HmrcConnectionController;
@@ -20,6 +22,7 @@ use App\Http\Controllers\Hmrc\Itsa\ItsaController;
 use App\Http\Controllers\Hmrc\Vat\VatController;
 use App\Http\Controllers\Hmrc\Vehicles\VehicleController;
 use App\Http\Controllers\ImportController;
+use App\Http\Controllers\InstructorCalendarFeedController;
 use App\Http\Controllers\InstructorController;
 use App\Http\Controllers\InstructorMergeController;
 use App\Http\Controllers\InstructorWelcomeLinkController;
@@ -93,6 +96,14 @@ Route::get('/privacy-policy', fn () => Inertia::render('Legal/PrivacyPolicy'))
 Route::get('/cookie-policy', fn () => Inertia::render('Legal/CookiePolicy'))
     ->name('legal.cookies');
 
+// Subscribable instructor calendar (.ics). Polled by calendar apps with no
+// session, so the web stack (session, CSRF, Inertia) is skipped.
+Route::get('/calendar/feed/{token}.ics', [InstructorCalendarFeedController::class, 'show'])
+    ->where('token', '[A-Za-z0-9]{40}')
+    ->withoutMiddleware('web')
+    ->middleware('throttle:calendar-feed')
+    ->name('calendar.feed');
+
 Route::get('dashboard', [DashboardController::class, 'index'])
     ->middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerAccess::class])
     ->name('dashboard');
@@ -125,6 +136,8 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
         ->name('instructors.show');
     Route::put('/instructors/{instructor}', [InstructorController::class, 'update'])
         ->name('instructors.update');
+    Route::put('/instructors/{instructor}/availability-status', [InstructorController::class, 'updateAvailabilityStatus'])
+        ->name('instructors.availability-status.update');
     Route::post('/instructors/{instructor}/profile-picture', [InstructorController::class, 'updateProfilePicture'])
         ->name('instructors.profile-picture.update');
     Route::delete('/instructors/{instructor}/profile-picture', [InstructorController::class, 'deleteProfilePicture'])
@@ -177,6 +190,8 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
         ->name('instructors.calendar.items.offers.destroy');
     Route::patch('/instructors/{instructor}/lessons/{lesson}/mileage', [InstructorController::class, 'updateLessonMileage'])
         ->name('instructors.lessons.mileage.update');
+    Route::post('/instructors/{instructor}/calendar-feed/reset', [InstructorCalendarFeedController::class, 'reset'])
+        ->name('instructors.calendar-feed.reset');
 
     // Stripe Connect Onboarding Routes
     Route::post('/instructors/{instructor}/stripe/onboarding/start', [InstructorController::class, 'startStripeOnboarding'])
@@ -296,6 +311,33 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
     Route::patch('/discount-codes/{discountCode}/active', [DiscountCodeController::class, 'setActive'])
         ->name('discount-codes.set-active');
 
+    // Gift Vouchers (same access as Discount Codes; manual credit is owner-only)
+    Route::get('/gift-vouchers', [GiftVoucherController::class, 'index'])
+        ->name('gift-vouchers.index');
+    // A learner's credit, read-only, for all owners incl. restricted owners
+    // (bookings team). Under pupils/ so RestrictOwnerAccess lets restricted
+    // owners in and RestrictInstructor keeps instructors out.
+    Route::get('/pupils/{student}/gift-credit', [GiftVoucherController::class, 'learnerCredit'])
+        ->middleware(EnsureOwner::class)
+        ->whereNumber('student')
+        ->name('pupils.gift-credit');
+    Route::post('/gift-vouchers/learners/{student}/credit', [GiftVoucherController::class, 'addCredit'])
+        ->middleware(EnsureOwner::class)
+        ->whereNumber('student')
+        ->name('gift-vouchers.learner-credit.store');
+    Route::get('/gift-vouchers/{giftVoucher}', [GiftVoucherController::class, 'show'])
+        ->whereNumber('giftVoucher')
+        ->name('gift-vouchers.admin.show');
+    Route::post('/gift-vouchers/{giftVoucher}/resend', [GiftVoucherController::class, 'resend'])
+        ->whereNumber('giftVoucher')
+        ->name('gift-vouchers.resend');
+    Route::post('/gift-vouchers/{giftVoucher}/cancel', [GiftVoucherController::class, 'cancel'])
+        ->whereNumber('giftVoucher')
+        ->name('gift-vouchers.cancel');
+    Route::post('/gift-vouchers/{giftVoucher}/refund', [GiftVoucherController::class, 'refund'])
+        ->whereNumber('giftVoucher')
+        ->name('gift-vouchers.refund');
+
     Route::get('/pupils', [PupilController::class, 'index'])
         ->name('pupils.index');
     Route::get('/pupils/export', [PupilController::class, 'exportCsv'])
@@ -382,6 +424,12 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
     Route::patch('/students/{student}/pickup-points/{pickupPoint}/default', [PupilController::class, 'setDefaultPickupPoint'])
         ->name('students.pickup-points.default');
 
+    // Student Progress Tracker (same data and save logic as the mobile app)
+    Route::get('/students/{student}/progress', [ProgressTrackerController::class, 'studentProgress'])
+        ->name('students.progress');
+    Route::post('/students/{student}/progress', [ProgressTrackerController::class, 'saveStudentProgress'])
+        ->name('students.progress.store');
+
     // Student Checklist
     Route::get('/students/{student}/checklist', [PupilController::class, 'checklist'])
         ->name('students.checklist');
@@ -414,6 +462,14 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
         ->name('reports.low-availability');
     Route::get('/reports/low-availability/export', [ReportController::class, 'exportLowAvailability'])
         ->name('reports.low-availability.export');
+    Route::get('/reports/instructor-status-changes', [ReportController::class, 'instructorStatusChanges'])
+        ->name('reports.instructor-status-changes');
+    Route::get('/reports/instructor-status-changes/export', [ReportController::class, 'exportInstructorStatusChanges'])
+        ->name('reports.instructor-status-changes.export');
+    Route::get('/reports/instructor-availability-status', [ReportController::class, 'instructorAvailabilityStatus'])
+        ->name('reports.instructor-availability-status');
+    Route::get('/reports/instructor-availability-status/export', [ReportController::class, 'exportInstructorAvailabilityStatus'])
+        ->name('reports.instructor-availability-status.export');
     Route::get('/reports/invoice-due', [ReportController::class, 'invoiceDue'])
         ->name('reports.invoice-due');
     Route::get('/reports/invoice-due/export', [ReportController::class, 'exportInvoiceDue'])
@@ -438,6 +494,20 @@ Route::middleware(['auth', 'verified', RestrictInstructor::class, RestrictOwnerA
         ->name('reports.discount-codes');
     Route::get('/reports/discount-codes/export', [ReportController::class, 'exportDiscountCodes'])
         ->name('reports.discount-codes.export');
+    Route::get('/reports/gift-vouchers', [ReportController::class, 'giftVouchers'])
+        ->name('reports.gift-vouchers');
+    Route::get('/reports/gift-vouchers/export', [ReportController::class, 'exportGiftVouchers'])
+        ->name('reports.gift-vouchers.export');
+    Route::middleware([EnsureOwner::class])->group(function () {
+        Route::get('/reports/fees-and-guarantees-due', [ReportController::class, 'feesAndGuaranteesDue'])
+            ->name('reports.fees-and-guarantees-due');
+        Route::get('/reports/fees-and-guarantees-due/export', [ReportController::class, 'exportFeesAndGuaranteesDue'])
+            ->name('reports.fees-and-guarantees-due.export');
+        Route::get('/reports/instructor-packages', [ReportController::class, 'instructorPackages'])
+            ->name('reports.instructor-packages');
+        Route::get('/reports/instructor-packages/export', [ReportController::class, 'exportInstructorPackages'])
+            ->name('reports.instructor-packages.export');
+    });
     // Push Notifications (Owner Only)
     Route::middleware([EnsureOwner::class])->group(function () {
         Route::get('/push-notifications', [PushNotificationController::class, 'index'])
@@ -691,6 +761,15 @@ Route::get('/hmrc/archive/{archive}/download', [ArchiveController::class, 'downl
 Route::get('/get-app', [GetAppController::class, 'index'])
     ->name('get-app');
 
+// Public gift voucher page (no account needed; shareable link)
+Route::get('/gift-vouchers/buy', [GiftVoucherPurchaseController::class, 'show'])
+    ->name('gift-vouchers.show');
+Route::post('/gift-vouchers/buy', [GiftVoucherPurchaseController::class, 'store'])
+    ->middleware('throttle:10,1')
+    ->name('gift-vouchers.store');
+Route::get('/gift-vouchers/thank-you', [GiftVoucherPurchaseController::class, 'success'])
+    ->name('gift-vouchers.success');
+
 // Onboarding Routes (Public - no auth required)
 // Entry point — creates new enquiry
 Route::get('/onboarding', [OnboardingController::class, 'start'])
@@ -741,6 +820,11 @@ Route::prefix('/onboarding/{uuid}')
             ->name('onboarding.step6.discount.apply');
         Route::delete('/step/6/discount', [StepSixController::class, 'removeDiscount'])
             ->name('onboarding.step6.discount.remove');
+        Route::post('/step/6/voucher', [StepSixController::class, 'applyGiftVoucher'])
+            ->middleware('throttle:10,1')
+            ->name('onboarding.step6.voucher.apply');
+        Route::delete('/step/6/voucher', [StepSixController::class, 'removeGiftVoucher'])
+            ->name('onboarding.step6.voucher.remove');
 
         // Checkout callbacks
         Route::get('/checkout/success', [StepSixController::class, 'success'])

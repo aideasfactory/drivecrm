@@ -12,6 +12,7 @@ import {
 } from 'lucide-vue-next'
 import { toast } from '@/components/ui/sonner'
 import NotesCard from './NotesCard.vue'
+import ProgressTrackerCard from './ProgressTrackerCard.vue'
 
 interface StudentOverview {
     lessons_completed: number
@@ -125,6 +126,9 @@ onMounted(() => {
                 </CardContent>
             </Card>
         </div>
+
+        <!-- Progress Tracker (same data as the mobile app) -->
+        <ProgressTrackerCard :student-id="studentId" />
 
         <!-- Notes: admins see internal (private) + shared side by side; instructors only shared -->
         <div class="grid grid-cols-1 items-start gap-6" :class="isOwner ? 'lg:grid-cols-2' : ''">

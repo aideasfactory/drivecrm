@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\AccountDeletionController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\HazardPerceptionController;
 use App\Http\Controllers\Api\V1\InstructorCalendarController;
+use App\Http\Controllers\Api\V1\InstructorCalendarFeedController;
 use App\Http\Controllers\Api\V1\InstructorFinanceController;
 use App\Http\Controllers\Api\V1\InstructorLessonController;
 use App\Http\Controllers\Api\V1\InstructorMileageController;
@@ -25,6 +26,7 @@ use App\Http\Controllers\Api\V1\StudentActivityLogController;
 use App\Http\Controllers\Api\V1\StudentCalendarController;
 use App\Http\Controllers\Api\V1\StudentChecklistItemController;
 use App\Http\Controllers\Api\V1\StudentController;
+use App\Http\Controllers\Api\V1\StudentCreditController;
 use App\Http\Controllers\Api\V1\StudentDashboardController;
 use App\Http\Controllers\Api\V1\StudentLessonController;
 use App\Http\Controllers\Api\V1\StudentNoteController;
@@ -77,6 +79,7 @@ Route::prefix('v1')->group(function (): void {
             Route::post('stripe/onboarding', [InstructorStripeController::class, 'startOnboarding']);
             Route::get('stripe/status', [InstructorStripeController::class, 'status']);
             Route::put('profile', [InstructorProfileController::class, 'update']);
+            Route::put('availability-status', [InstructorProfileController::class, 'updateAvailabilityStatus']);
             Route::post('profile/picture', [InstructorProfileController::class, 'updateProfilePicture']);
             Route::delete('profile/picture', [InstructorProfileController::class, 'deleteProfilePicture']);
             Route::get('students', [InstructorStudentController::class, 'index']);
@@ -102,6 +105,8 @@ Route::prefix('v1')->group(function (): void {
             Route::post('lessons/{lesson}/deletion-request', [InstructorLessonController::class, 'requestDeletion'])->middleware('throttle:30,1');
             Route::delete('lessons/{lesson}/deletion-request', [InstructorLessonController::class, 'cancelDeletionRequest']);
             Route::get('lesson-cancellation-reasons', [InstructorCalendarController::class, 'cancellationReasons']);
+            Route::get('calendar-feed', [InstructorCalendarFeedController::class, 'show']);
+            Route::post('calendar-feed/reset', [InstructorCalendarFeedController::class, 'reset'])->middleware('throttle:10,1');
             Route::post('calendar/items/{calendarItem}/offers', [InstructorCalendarController::class, 'storeOffer']);
             Route::delete('calendar/items/{calendarItem}/offers', [InstructorCalendarController::class, 'destroyOffer']);
             Route::get('finances/config', [InstructorFinanceController::class, 'config']);
@@ -139,6 +144,11 @@ Route::prefix('v1')->group(function (): void {
             Route::get('calendar/items', [StudentCalendarController::class, 'index']);
             Route::get('slot-offers', [StudentSlotOfferController::class, 'index']);
             Route::post('slot-offers/{slotOffer}/accept', [StudentSlotOfferController::class, 'accept']);
+
+            // Gift credit (identity from token)
+            Route::get('credit', [StudentCreditController::class, 'show']);
+            Route::post('credit/redeem', [StudentCreditController::class, 'redeem']);
+            Route::post('credit/checkout-preview', [StudentCreditController::class, 'preview']);
             Route::get('instructor', [StudentDashboardController::class, 'instructor']);
             Route::get('dashboard', [StudentDashboardController::class, 'dashboard']);
             Route::get('progress', [StudentProgressController::class, 'show']);

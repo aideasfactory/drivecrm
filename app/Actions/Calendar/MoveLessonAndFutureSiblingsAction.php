@@ -68,6 +68,7 @@ class MoveLessonAndFutureSiblingsAction
 
         $futureSiblings = Lesson::query()
             ->where('order_id', $anchorLesson->order_id)
+            ->where('instructor_id', $instructor->id)
             ->where('id', '!=', $anchorLesson->id)
             ->where('date', '>', $anchorOriginalDate->format('Y-m-d'))
             ->where('status', '!=', LessonStatus::COMPLETED)

@@ -414,7 +414,7 @@ final class WorkflowCatalog
                     self::email(EmailTemplateKey::LearnerWelcome, 'Learner'),
                 ]),
                 self::step('Someone sends an in-app message', 'Covers instructor, learner, head office and broadcast messages.', [
-                    self::email(EmailTemplateKey::SharedNewMessage, 'Recipient'),
+                    self::email(EmailTemplateKey::SharedNewMessage, 'Recipient', 'Head office conversations only. Instructor/learner and broadcast messages get the push only.'),
                     self::push('New message from {sender}', 'Recipient'),
                 ]),
                 self::step('Head office resets a learner\'s password', 'The learner is sent a new temporary password.', [

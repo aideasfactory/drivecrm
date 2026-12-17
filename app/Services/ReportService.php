@@ -9,12 +9,18 @@ use App\Actions\Report\GetBankedLessonsReportAction;
 use App\Actions\Report\GetCancelledLessonsAction;
 use App\Actions\Report\GetClashingLessonsAction;
 use App\Actions\Report\GetDiscountedOrdersReportAction;
+use App\Actions\Report\GetFeesAndGuaranteesDueReportAction;
+use App\Actions\Report\GetFullVsAvailableInstructorsReportAction;
+use App\Actions\Report\GetGiftVoucherReportAction;
 use App\Actions\Report\GetInstructorAvailabilityAnalyticsAction;
+use App\Actions\Report\GetInstructorPackagesReportAction;
+use App\Actions\Report\GetInstructorStatusChangeReportAction;
 use App\Actions\Report\GetInvoiceDueWithin48HoursAction;
 use App\Actions\Report\GetLowAvailabilityInstructorsAction;
 use App\Actions\Report\GetOffSlotLessonsAction;
 use App\Models\Lesson;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
 class ReportService extends BaseService
@@ -29,7 +35,22 @@ class ReportService extends BaseService
         protected GetOffSlotLessonsAction $getOffSlotLessons,
         protected GetLowAvailabilityInstructorsAction $getLowAvailabilityInstructors,
         protected GetDiscountedOrdersReportAction $getDiscountedOrdersReport,
+        protected GetGiftVoucherReportAction $getGiftVoucherReport,
+        protected GetInstructorStatusChangeReportAction $getInstructorStatusChangeReport,
+        protected GetFullVsAvailableInstructorsReportAction $getFullVsAvailableInstructorsReport,
+        protected GetInstructorPackagesReportAction $getInstructorPackagesReport,
+        protected GetFeesAndGuaranteesDueReportAction $getFeesAndGuaranteesDueReport,
     ) {}
+
+    /**
+     * Gift voucher sales, claims, spend and outstanding credit for a date range.
+     *
+     * @return array<string, mixed>
+     */
+    public function getGiftVoucherReport(CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        return ($this->getGiftVoucherReport)($from, $to);
+    }
 
     /**
      * Paid bookings that used a discount code, optionally for one code.
@@ -90,9 +111,9 @@ class ReportService extends BaseService
     }
 
     /**
-     * Get instructor availability and booking analytics.
+     * Get next-4-weeks instructor availability and lead priority analytics.
      *
-     * @return array{instructors: Collection, summary: array{total_available: int, total_booked: int, total_free: int, overall_utilization: float}}
+     * @return array{instructors: Collection, summary: array{needs_leads_count: int, total_slots: int, total_booked: int, total_open: int, overall_availability: float}}
      */
     public function getAvailabilityAnalytics(): array
     {
@@ -117,5 +138,57 @@ class ReportService extends BaseService
     public function getCancelledLessons(?string $cancelledFrom = null, ?string $cancelledTo = null, ?string $paymentStatus = null): array
     {
         return ($this->getCancelledLessons)($cancelledFrom, $cancelledTo, $paymentStatus);
+    }
+
+    /**
+     * Get the Instructor Status Change Report (Full/Available history).
+     *
+     * @return array{rows: Collection, instructors: Collection, generated_at: string}
+     */
+    public function getInstructorStatusChanges(
+        ?string $dateFrom = null,
+        ?string $dateTo = null,
+        ?int $instructorId = null,
+        ?string $status = null,
+    ): array {
+        return ($this->getInstructorStatusChangeReport)($dateFrom, $dateTo, $instructorId, $status);
+    }
+
+    /**
+     * Get the Full vs Available Instructor Report.
+     *
+     * @return array{summary: array<string, int|float>, rows: Collection, generated_at: string}
+     */
+    public function getFullVsAvailableInstructors(?string $status = null): array
+    {
+        return ($this->getFullVsAvailableInstructorsReport)($status);
+    }
+
+    /**
+     * Get all instructor packages (including hidden and inactive) for the admin report.
+     *
+     * @return array{rows: Collection, summary: array<string, int>, lesson_hours: int, generated_at: string}
+     */
+    public function getInstructorPackages(
+        ?string $search = null,
+        ?string $sort = null,
+        ?string $direction = null,
+    ): array {
+        return ($this->getInstructorPackagesReport)($search, $sort, $direction);
+    }
+
+    /**
+     * Get due Fees (booking + digital) and Pass Your Test Guarantees, with
+     * due lesson payments kept separate.
+     *
+     * @return array{rows: Collection, totals: array<string, int>, generated_at: string}
+     */
+    public function getFeesAndGuaranteesDue(
+        ?string $dueFrom = null,
+        ?string $dueTo = null,
+        ?string $paymentMode = null,
+        ?string $bookingStatus = null,
+    ): array {
+        return ($this->getFeesAndGuaranteesDueReport)($dueFrom, $dueTo, $paymentMode, $bookingStatus);
     }
 }

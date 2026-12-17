@@ -4,15 +4,18 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Api\V1\SaveStudentProgressRequest;
 use App\Http\Requests\ProgressTracker\ReorderCategoriesRequest;
 use App\Http\Requests\ProgressTracker\ReorderSubcategoriesRequest;
 use App\Http\Requests\ProgressTracker\StoreCategoryRequest;
 use App\Http\Requests\ProgressTracker\StoreSubcategoryRequest;
 use App\Http\Requests\ProgressTracker\UpdateCategoryRequest;
 use App\Http\Requests\ProgressTracker\UpdateSubcategoryRequest;
+use App\Http\Resources\V1\StudentProgressResource;
 use App\Models\Instructor;
 use App\Models\ProgressCategory;
 use App\Models\ProgressSubcategory;
+use App\Models\Student;
 use App\Services\ProgressTrackerService;
 use Illuminate\Http\JsonResponse;
 
@@ -131,6 +134,61 @@ class ProgressTrackerController extends Controller
         $this->progressTrackerService->reorderSubcategories($category, $request->validated('subcategory_ids'));
 
         return response()->json(['message' => 'Subcategories reordered.']);
+    }
+
+    /**
+     * A pupil's progress against their instructor's framework, in the same
+     * shape the mobile app receives (GET /students/{student}/progress).
+     */
+    public function studentProgress(Student $student): JsonResponse
+    {
+        $this->ensureCanManageStudentProgress($student);
+
+        return $this->studentProgressResponse($student);
+    }
+
+    /**
+     * Bulk-save a pupil's scores, mirroring the mobile app's save
+     * (POST /students/{student}/progress).
+     */
+    public function saveStudentProgress(SaveStudentProgressRequest $request, Student $student): JsonResponse
+    {
+        $this->ensureCanManageStudentProgress($student);
+
+        $this->progressTrackerService->saveStudentProgress(
+            $student,
+            $request->validated('scores'),
+        );
+
+        return $this->studentProgressResponse($student);
+    }
+
+    private function studentProgressResponse(Student $student): JsonResponse
+    {
+        $categories = $this->progressTrackerService->getStudentProgress($student);
+
+        return StudentProgressResource::collection($categories)
+            ->additional(['score_labels' => config('progress_tracker.score_labels', [])])
+            ->response();
+    }
+
+    /**
+     * Owners manage any pupil's progress; instructors only their own pupils
+     * (the same rule the mobile app enforces).
+     */
+    private function ensureCanManageStudentProgress(Student $student): void
+    {
+        $user = request()->user();
+
+        if ($user?->isOwner()) {
+            return;
+        }
+
+        $instructor = $user?->isInstructor() ? $user->instructor : null;
+
+        if ($instructor === null || $student->instructor_id !== $instructor->id) {
+            abort(403, 'You can only manage progress for your own pupils.');
+        }
     }
 
     private function ensureOwns(Instructor $instructor, ProgressCategory $category): void

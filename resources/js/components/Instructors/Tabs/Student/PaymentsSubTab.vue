@@ -20,6 +20,7 @@ import {
     TooltipTrigger,
 } from '@/components/ui/tooltip'
 import DiscountCodesCard from '@/components/Instructors/Tabs/Student/DiscountCodesCard.vue'
+import LearnerCreditCard from '@/components/GiftVouchers/LearnerCreditCard.vue'
 import {
     Banknote,
     CreditCard,
@@ -42,6 +43,9 @@ interface Payment {
     package_name: string
     payment_mode: 'upfront' | 'weekly' | 'cash'
     amount_pence: number
+    order_id?: number | null
+    gift_credit_pence?: number
+    card_pence?: number
     status: 'due' | 'paid' | 'refunded'
     due_date: string | null
     paid_at: string | null
@@ -305,6 +309,10 @@ onMounted(() => {
                             </TableCell>
                             <TableCell>
                                 {{ formatCurrency(payment.amount_pence) }}
+                                <div v-if="payment.gift_credit_pence" class="text-xs text-muted-foreground">
+                                    {{ formatCurrency(payment.gift_credit_pence) }} gift credit ·
+                                    {{ formatCurrency(payment.card_pence ?? payment.amount_pence - payment.gift_credit_pence) }} card
+                                </div>
                             </TableCell>
                             <TableCell>
                                 <Badge :variant="statusBadgeVariant(payment.status)" class="gap-1">
@@ -356,6 +364,8 @@ onMounted(() => {
         </Card>
 
         <DiscountCodesCard :student-id="studentId" />
+
+        <LearnerCreditCard v-if="isOwner" :student-id="studentId" />
 
         <MarkPayoutPaidSheet v-model:open="markSheetOpen" :payout="payoutToMark" @marked="loadPayments" />
     </div>

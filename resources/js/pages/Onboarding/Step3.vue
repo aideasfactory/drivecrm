@@ -1,186 +1,195 @@
 <template>
-  <div class="min-h-screen">
+  <div class="onboarding-theme flex min-h-screen flex-col">
     <OnboardingHeader :current-step="3" :total-steps="6" :max-step-reached="maxStepReached" />
 
-    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <main class="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 lg:py-12">
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
         <!-- Left Sidebar -->
         <div class="order-2 lg:order-1">
           <OnboardingLeftSidebar>
             <template #extra-content>
-              <Separator class="my-6" />
-              <div>
-                <h4 class="font-semibold mb-3">Your selection</h4>
-                <div class="space-y-2 text-sm">
-                  <div class="flex justify-between">
-                    <span class="text-muted-foreground">Area:</span>
-                    <span class="font-medium">{{ postcode }}</span>
-                  </div>
-                  <div class="flex justify-between">
-                    <span class="text-muted-foreground">Instructor:</span>
-                    <span class="font-medium">{{ selectedInstructor?.name || 'None selected' }}</span>
-                  </div>
+              <h4 class="mb-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">Your selection</h4>
+              <dl class="space-y-2 text-sm">
+                <div class="flex justify-between gap-3">
+                  <dt class="text-muted-foreground">Area</dt>
+                  <dd class="font-semibold uppercase">{{ postcode }}</dd>
                 </div>
-              </div>
+                <div class="flex justify-between gap-3">
+                  <dt class="text-muted-foreground">Instructor</dt>
+                  <dd class="font-semibold text-right">{{ selectedInstructor?.name || 'None selected' }}</dd>
+                </div>
+              </dl>
             </template>
           </OnboardingLeftSidebar>
         </div>
 
         <!-- Main Content -->
-        <div class="lg:col-span-2 order-1 lg:order-2">
-          <Card>
-            <CardHeader>
-              <CardTitle class="text-3xl">Pick a package</CardTitle>
-              <CardDescription class="text-lg">
-                Choose the lesson package that works best for you
-              </CardDescription>
-              <Badge v-if="discount" variant="destructive" class="w-fit text-sm mt-2">
-                {{ discount.summary }} &mdash; {{ discount.code || discount.label }}
-              </Badge>
-            </CardHeader>
+        <div class="lg:col-span-2 order-1 lg:order-2 flex flex-col gap-6">
+          <StepIntro
+            :step="3"
+            title="Pick a package"
+            description="Choose the lesson package that works best for you. Pay in full or spread it weekly."
+          >
+            <Badge v-if="discount" variant="destructive" class="mt-1 text-sm">
+              <Tag class="size-3.5" />
+              {{ discount.summary }} &mdash; {{ discount.code || discount.label }}
+            </Badge>
+          </StepIntro>
 
-            <CardContent class="pt-6">
+          <Card>
+            <CardContent>
               <form @submit.prevent="submit">
                 <div
                   v-if="packages && packages.length > 0"
-                  class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8"
+                  class="grid grid-cols-1 md:grid-cols-3 gap-5 pt-3 mb-6"
                   role="radiogroup"
                   aria-label="Lesson packages"
                 >
-                  <Card
+                  <div
                     v-for="pkg in packages"
                     :key="pkg.id"
                     role="radio"
                     :aria-checked="isPackageSelected(pkg.id)"
                     tabindex="0"
                     :class="[
-                      'relative transition-all duration-200 h-full cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary',
+                      'group relative flex h-full cursor-pointer flex-col rounded-2xl border bg-card p-5 transition-all duration-200 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
                       isPackageSelected(pkg.id)
-                        ? 'ring-2 ring-primary border-primary'
-                        : 'hover:border-muted-foreground/30',
-                      pkg.promoted
-                        ? 'bg-gradient-to-b from-red-400/5 via-red-500/10 to-red-600/20'
-                        : ''
+                        ? 'border-primary ring-2 ring-primary shadow-md'
+                        : pkg.promoted
+                          ? 'border-primary/50 shadow-sm hover:shadow-md'
+                          : 'hover:border-foreground/25 hover:shadow-md',
                     ]"
                     @click="selectPackage(pkg.id)"
                     @keydown.enter.prevent="selectPackage(pkg.id)"
                     @keydown.space.prevent="selectPackage(pkg.id)"
                   >
-                    <!-- Promoted ribbon -->
-                    <div
-                      v-if="pkg.promoted"
-                      class="absolute top-0 right-0 z-10"
+                    <!-- Top choice pill, sitting on the top edge -->
+                    <TopChoiceBadge v-if="pkg.promoted" class="absolute -top-3 left-1/2 -translate-x-1/2" />
+
+                    <!-- Selected indicator -->
+                    <span
+                      aria-hidden="true"
+                      :class="[
+                        'absolute right-4 top-4 flex size-6 items-center justify-center rounded-full border-2 transition-colors',
+                        isPackageSelected(pkg.id)
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-input group-hover:border-foreground/40',
+                      ]"
                     >
-                      <div class="bg-gradient-to-r from-amber-500 to-orange-600 text-white text-xs font-bold px-3 py-1 rounded-bl-lg rounded-tr-xl flex items-center gap-1 shadow-md">
-                        <Flame class="h-3 w-3" />
-                        Popular
+                      <Check v-if="isPackageSelected(pkg.id)" class="size-3.5" stroke-width="3" />
+                    </span>
+
+                    <div class="flex items-center gap-3 pr-8">
+                      <span
+                        :class="[
+                          'flex size-10 shrink-0 items-center justify-center rounded-xl',
+                          pkg.promoted || isPackageSelected(pkg.id) ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground',
+                        ]"
+                      >
+                        <component :is="getPackageIcon(pkg)" class="size-5" />
+                      </span>
+                      <div class="min-w-0">
+                        <h3 class="text-base font-bold leading-tight">{{ pkg.name }}</h3>
+                        <p class="text-xs text-muted-foreground">{{ pkg.lessons_count }} lessons</p>
                       </div>
                     </div>
+                    <Badge
+                      v-if="pkg.visible_to_pupils === false"
+                      variant="secondary"
+                      class="mt-3"
+                    >
+                      Private
+                    </Badge>
 
-                    <CardHeader>
-                      <div class="text-center pt-2">
-                        <div class="mb-3 flex justify-center">
-                          <div :class="[
-                            'rounded-full p-3',
-                            pkg.promoted ? 'bg-red-500/10' : 'bg-muted'
-                          ]">
-                            <component
-                              :is="getPackageIcon(pkg)"
-                              :class="[
-                                'h-8 w-8',
-                                pkg.promoted ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground'
-                              ]"
-                            />
-                          </div>
-                        </div>
-                        <CardTitle class="text-lg">{{ pkg.name }}</CardTitle>
-                        <Badge
-                          v-if="pkg.visible_to_pupils === false"
-                          variant="secondary"
-                          class="mt-2"
-                        >
-                          Private
-                        </Badge>
-                        <CardDescription class="text-sm mt-1">
-                          {{ pkg.lessons_count }} lessons
-                        </CardDescription>
+                    <div class="mt-5">
+                      <template v-if="discount">
+                        <div class="text-sm text-muted-foreground line-through">{{ pkg.total_price }}</div>
+                        <div class="text-3xl font-black tracking-tight text-green-600 dark:text-green-400">{{ pkg.total_with_fees }}</div>
+                      </template>
+                      <div v-else class="text-3xl font-black tracking-tight">{{ pkg.total_with_fees }}</div>
+                      <p v-if="pkg.allows_weekly_payment" class="mt-3 inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-xs font-bold text-primary">
+                        <CalendarClock class="size-3.5" />
+                        Pay weekly options available
+                      </p>
+                      <p v-if="pkg.allows_weekly_payment" class="mt-1.5 text-xs text-muted-foreground">
+                        or <span class="font-semibold text-foreground">{{ pkg.weekly_payment }}</span> per lesson if paid weekly<template v-if="pkg.test_pass_guarantee"> (+ {{ pkg.test_pass_guarantee }} guarantee with the first payment)</template>
+                      </p>
+                    </div>
+
+                    <dl class="mt-4 space-y-1.5 border-t pt-4 text-xs">
+                      <div class="flex justify-between gap-2">
+                        <dt class="text-muted-foreground">Lessons</dt>
+                        <dd class="font-medium">{{ pkg.discounted_lessons_price || pkg.formatted_total_price }}</dd>
                       </div>
-                    </CardHeader>
-
-                    <CardContent class="text-center">
-                      <div class="mb-4">
-                        <template v-if="discount">
-                          <div class="text-sm text-muted-foreground line-through">{{ pkg.total_price }}</div>
-                          <div class="text-3xl font-bold text-green-600 dark:text-green-400">{{ pkg.total_with_fees }}</div>
-                        </template>
-                        <div v-else class="text-3xl font-bold">{{ pkg.total_with_fees }}</div>
-                        <div class="text-xs text-muted-foreground mt-1">
-                          or {{ pkg.weekly_payment }} per lesson if paid weekly<template v-if="pkg.test_pass_guarantee"> (+ {{ pkg.test_pass_guarantee }} guarantee with the first payment)</template>
-                        </div>
-                        <div class="text-xs text-muted-foreground mt-2">
-                          Lessons {{ pkg.discounted_lessons_price || pkg.formatted_total_price }}
-                          <template v-if="pkg.booking_fee !== '£0.00'">+ booking fee {{ pkg.booking_fee }}</template>
-                          <template v-if="pkg.digital_fee !== '£0.00'">+ digital fee {{ pkg.digital_fee }}</template>
-                          <template v-if="pkg.test_pass_guarantee">+ Pass Your Test Guarantee {{ pkg.test_pass_guarantee }}</template>
-                        </div>
+                      <div v-if="pkg.booking_fee !== '£0.00'" class="flex justify-between gap-2">
+                        <dt class="text-muted-foreground">Booking fee</dt>
+                        <dd class="font-medium">{{ pkg.booking_fee }}</dd>
                       </div>
-                      <p class="text-xs text-muted-foreground leading-relaxed">{{ pkg.description }}</p>
-                    </CardContent>
+                      <div v-if="pkg.digital_fee !== '£0.00'" class="flex justify-between gap-2">
+                        <dt class="text-muted-foreground">Digital fee</dt>
+                        <dd class="font-medium">{{ pkg.digital_fee }}</dd>
+                      </div>
+                      <div v-if="pkg.test_pass_guarantee" class="flex justify-between gap-2">
+                        <dt class="text-muted-foreground">Pass Your Test Guarantee</dt>
+                        <dd class="font-medium">{{ pkg.test_pass_guarantee }}</dd>
+                      </div>
+                    </dl>
 
-                    <CardFooter class="justify-center">
+                    <p v-if="pkg.description" class="mt-4 text-xs leading-relaxed text-muted-foreground">{{ pkg.description }}</p>
+
+                    <div class="mt-auto pt-5">
                       <Button
                         type="button"
                         :variant="isPackageSelected(pkg.id) ? 'default' : 'outline'"
                         class="w-full cursor-pointer"
-                        size="sm"
                         @click.stop.prevent="selectPackage(pkg.id)"
                       >
-                        <Check v-if="isPackageSelected(pkg.id)" class="mr-1 h-4 w-4" />
-                        {{ isPackageSelected(pkg.id) ? 'Selected' : 'Select Package' }}
+                        <Check v-if="isPackageSelected(pkg.id)" class="h-4 w-4" />
+                        {{ isPackageSelected(pkg.id) ? 'Selected' : 'Choose package' }}
                       </Button>
-                    </CardFooter>
-                  </Card>
+                    </div>
+                  </div>
                 </div>
 
-                <div v-else class="text-center py-12 mb-8">
-                  <AlertTriangle class="h-12 w-12 mb-4 text-muted-foreground mx-auto" />
+                <div v-else class="mb-6 rounded-xl border border-dashed py-12 text-center">
+                  <span class="mx-auto mb-4 flex size-14 items-center justify-center rounded-full bg-muted">
+                    <AlertTriangle class="size-7 text-muted-foreground" />
+                  </span>
                   <p class="text-muted-foreground">No packages available for the selected instructor.</p>
                   <Link
                     :href="step2({ uuid: uuid }).url"
-                    class="font-medium mt-4 inline-block hover:underline"
+                    class="font-semibold mt-4 inline-block underline underline-offset-4 hover:text-primary"
                   >
                     Go back and select another instructor
                   </Link>
                 </div>
 
-                <Alert v-if="packages && packages.length > 0" variant="default" class="mb-8">
-                  <Info class="h-4 w-4" />
-                  <AlertTitle>Pricing Note</AlertTitle>
-                  <AlertDescription>
-                    Prices may vary by area and instructor. Your final price will be confirmed before payment.
-                  </AlertDescription>
-                </Alert>
+                <p v-if="packages && packages.length > 0" class="mb-2 flex items-start gap-2 text-sm text-muted-foreground">
+                  <Info class="mt-0.5 size-4 shrink-0" />
+                  Prices may vary by area and instructor. Your final price will be confirmed before payment.
+                </p>
 
-                <div class="flex justify-between items-center">
-                  <Link :href="step2({ uuid: uuid }).url">
-                    <Button variant="outline" class="cursor-pointer">
-                      <ArrowLeft class="mr-2 h-4 w-4" />
-                      Back
-                    </Button>
-                  </Link>
-                  <div class="flex items-center space-x-4">
-                    <Button
-                      v-if="packages && packages.length > 0"
-                      type="submit"
-                      :disabled="selectedPackageId === null || form.processing"
-                      class="cursor-pointer"
-                    >
-                      Next
-                      <Spinner v-if="form.processing" class="ml-2 h-4 w-4 animate-spin" />
-                      <ArrowRight v-if="!form.processing" class="ml-2 h-4 w-4" />
-                    </Button>
-                  </div>
-                </div>
+                <StepActions class="mt-6">
+                  <template #back>
+                    <Link :href="step2({ uuid: uuid }).url">
+                      <Button variant="ghost" size="lg" class="cursor-pointer">
+                        <ArrowLeft class="h-4 w-4" />
+                        Back
+                      </Button>
+                    </Link>
+                  </template>
+                  <Button
+                    v-if="packages && packages.length > 0"
+                    type="submit"
+                    size="lg"
+                    :disabled="selectedPackageId === null || form.processing"
+                    class="min-w-[160px] cursor-pointer"
+                  >
+                    Continue
+                    <Spinner v-if="form.processing" class="h-4 w-4 animate-spin" />
+                    <ArrowRight v-if="!form.processing" class="h-4 w-4" />
+                  </Button>
+                </StepActions>
               </form>
             </CardContent>
           </Card>
@@ -188,7 +197,7 @@
       </div>
     </main>
 
-    <OnboardingFooter copyright-text="© 2024 DRIVE Driving School" />
+    <OnboardingFooter />
 
     <!-- Sonner Toast -->
     <Sonner position="top-right" rich-colors />
@@ -198,19 +207,20 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { usePage, useForm, Link } from '@inertiajs/vue3'
-import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Separator } from '@/components/ui/separator'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toast'
 import OnboardingHeader from '@/components/Onboarding/OnboardingHeader.vue'
 import OnboardingLeftSidebar from '@/components/Onboarding/OnboardingLeftSidebar.vue'
 import OnboardingFooter from '@/components/Onboarding/OnboardingFooter.vue'
+import StepIntro from '@/components/Onboarding/StepIntro.vue'
+import StepActions from '@/components/Onboarding/StepActions.vue'
+import TopChoiceBadge from '@/components/Onboarding/TopChoiceBadge.vue'
 import { step2 } from '@/routes/onboarding'
 import { store } from '@/routes/onboarding/step3'
-import { ArrowLeft, ArrowRight, Car, GraduationCap, Trophy, Rocket, Check, Flame, AlertTriangle, Info } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, Car, GraduationCap, Trophy, Rocket, Check, AlertTriangle, Info, Tag, CalendarClock } from 'lucide-vue-next'
 
 const props = defineProps({
   uuid: String,

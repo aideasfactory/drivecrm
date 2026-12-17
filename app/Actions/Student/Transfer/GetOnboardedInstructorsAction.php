@@ -28,6 +28,7 @@ class GetOnboardedInstructorsAction
     {
         return Instructor::query()
             ->where('status', '!=', InstructorStatus::Archived->value)
+            ->availableForNewLearners()
             ->where('payouts_enabled', true)
             ->whereNotNull('stripe_account_id')
             ->when($search !== null && $search !== '', function (Builder $query) use ($search): void {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Actions\Calendar\CloseOpenSlotOffersForItemsAction;
+use App\Actions\LearnerCredit\ReserveCreditForOrderAction;
 use App\Actions\Onboarding\SendOrderConfirmationEmailAction;
 use App\Actions\Package\ResolvePracticalTestPackageAction;
 use App\Actions\Payment\ClaimPurchaseEventAction;
@@ -28,6 +29,7 @@ use App\Enums\OrderSource;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMode;
 use App\Enums\PaymentStatus;
+use App\Exceptions\LearnerCreditException;
 use App\Jobs\SyncBookingEnquiryToBirdJob;
 use App\Models\CalendarItem;
 use App\Models\Enquiry;
@@ -78,6 +80,7 @@ class OrderService extends BaseService
         protected ConfirmCashOrderAction $confirmCashOrder,
         protected SendCashBookingConfirmationEmailAction $sendCashBookingConfirmationEmail,
         protected SendPaidInFullPaymentEmailsAction $sendPaidInFullPaymentEmails,
+        protected ReserveCreditForOrderAction $reserveCreditForOrder,
     ) {}
 
     /**
@@ -97,7 +100,16 @@ class OrderService extends BaseService
      * payment at all: the order is confirmed straight away with no hold, and
      * the pupil is emailed a cash booking confirmation instead of a link.
      *
-     * @return array{order: Order, checkout_url?: string|null}
+     * Gift credit (`$useCredit`, learner app pay-in-full only): the credit is
+     * set aside in the same transaction as the booking. When it covers the
+     * whole total the booking is confirmed straight away with no card step;
+     * otherwise the checkout URL charges only what is left. With
+     * `$expectedCreditPence` (the figure the learner was shown) the booking is
+     * refused if the credit that would apply has changed.
+     *
+     * @return array{order: Order, checkout_url?: string|null, paid_by_credit?: bool}
+     *
+     * @throws LearnerCreditException
      */
     public function bookLessons(
         Student $student,
@@ -110,7 +122,9 @@ class OrderService extends BaseService
         ?int $anchorCalendarItemId = null,
         ?OrderSource $source = null,
         ?User $bookedBy = null,
-        ?string $cashNote = null
+        ?string $cashNote = null,
+        bool $useCredit = false,
+        ?int $expectedCreditPence = null,
     ): array {
         if ($paymentMode === PaymentMode::CASH && ! CashBookings::allowedFor($bookedBy, $student)) {
             throw ValidationException::withMessages([
@@ -118,30 +132,48 @@ class OrderService extends BaseService
             ]);
         }
 
-        $calendarItemIds = ($this->createDraftCalendarItems)(
-            $student->instructor_id,
-            $firstLessonDate,
-            $startTime,
-            $endTime,
-            $package->lessons_count,
-            $anchorCalendarItemId
-        );
+        if ($useCredit) {
+            $this->ensureCreditAllowed($paymentMode, $returnCheckoutUrl, $source);
+        }
 
-        $order = ($this->createOrderFromApi)(
-            $student,
-            $package,
-            $paymentMode,
-            $firstLessonDate,
-            $startTime,
-            $endTime,
-            $calendarItemIds,
-            $source
-        );
+        $createBooking = function () use ($student, $package, $paymentMode, $firstLessonDate, $startTime, $endTime, $anchorCalendarItemId, $source, $useCredit, $expectedCreditPence): array {
+            $calendarItemIds = ($this->createDraftCalendarItems)(
+                $student->instructor_id,
+                $firstLessonDate,
+                $startTime,
+                $endTime,
+                $package->lessons_count,
+                $anchorCalendarItemId
+            );
+
+            $order = ($this->createOrderFromApi)(
+                $student,
+                $package,
+                $paymentMode,
+                $firstLessonDate,
+                $startTime,
+                $endTime,
+                $calendarItemIds,
+                $source
+            );
+
+            if ($useCredit) {
+                ($this->reserveCreditForOrder)($order, $expectedCreditPence);
+            }
+
+            return [$calendarItemIds, $order];
+        };
+
+        [$calendarItemIds, $order] = $useCredit ? DB::transaction($createBooking) : $createBooking();
 
         $checkoutUrl = null;
+        $paidByCredit = false;
 
         if ($paymentMode === PaymentMode::CASH) {
             $this->confirmCashBooking($order, $student, $bookedBy, $cashNote);
+        } elseif ($order->usesCredit() && $order->amountDueByCardPence() === 0) {
+            $order->update(['payment_hold_expires_at' => BookingPayments::learnerHoldExpiresAt()]);
+            $paidByCredit = $this->confirmUpfrontPayment($order, null);
         } else {
             $order->update([
                 'payment_hold_expires_at' => $returnCheckoutUrl
@@ -164,13 +196,32 @@ class OrderService extends BaseService
         return [
             'order' => $order->fresh(['lessons']),
             'checkout_url' => $returnCheckoutUrl ? $checkoutUrl : null,
+            'paid_by_credit' => $paidByCredit,
         ];
+    }
+
+    /**
+     * Gift credit only applies to pay-in-full bookings the learner makes
+     * themselves in the app — never weekly payments, and never payment
+     * links sent by an instructor or the bookings team.
+     *
+     * @throws LearnerCreditException
+     */
+    protected function ensureCreditAllowed(PaymentMode $paymentMode, bool $returnCheckoutUrl, ?OrderSource $source): void
+    {
+        if ($paymentMode !== PaymentMode::UPFRONT) {
+            throw LearnerCreditException::weeklyNotAllowed();
+        }
+
+        if (! $returnCheckoutUrl || $source !== OrderSource::LEARNER_APP) {
+            throw LearnerCreditException::notSelfService();
+        }
     }
 
     /**
      * Book lessons using a specific open diary slot as the first lesson.
      *
-     * @return array{order: Order, checkout_url?: string|null}
+     * @return array{order: Order, checkout_url?: string|null, paid_by_credit?: bool}
      */
     public function bookLessonsFromCalendarItem(
         Student $student,
@@ -180,7 +231,9 @@ class OrderService extends BaseService
         bool $returnCheckoutUrl = false,
         ?OrderSource $source = null,
         ?User $bookedBy = null,
-        ?string $cashNote = null
+        ?string $cashNote = null,
+        bool $useCredit = false,
+        ?int $expectedCreditPence = null,
     ): array {
         $calendarItem->loadMissing('calendar');
 
@@ -211,7 +264,9 @@ class OrderService extends BaseService
             $calendarItem->id,
             $source,
             $bookedBy,
-            $cashNote
+            $cashNote,
+            $useCredit,
+            $expectedCreditPence
         );
     }
 
@@ -748,17 +803,28 @@ class OrderService extends BaseService
             return false;
         }
 
-        $this->runConfirmationFollowUps($order);
-        $this->sendFirstPaymentEmails($order);
+        $followUps = function () use ($order): void {
+            $this->runConfirmationFollowUps($order);
+            $this->sendFirstPaymentEmails($order);
 
-        ($this->notifyInstructorOfLessonPaid)(
-            LessonPayment::query()
-                ->whereHas('lesson', fn ($query) => $query->where('order_id', $order->id))
-                ->with('lesson')
-                ->get(),
-            $order->student,
-            $order->instructor,
-        );
+            ($this->notifyInstructorOfLessonPaid)(
+                LessonPayment::query()
+                    ->whereHas('lesson', fn ($query) => $query->where('order_id', $order->id))
+                    ->with('lesson')
+                    ->get(),
+                $order->student,
+                $order->instructor,
+            );
+        };
+
+        // A fully credit-paid order can be confirmed inside a caller's
+        // transaction (accepting a slot offer): hold the side effects until it
+        // commits. Runs straight away when no transaction is open.
+        if ($paymentIntentId === null && $order->usesCredit()) {
+            DB::afterCommit($followUps);
+        } else {
+            $followUps();
+        }
 
         return true;
     }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Onboarding;
 
+use App\Enums\InstructorAvailabilityStatus;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -21,6 +22,7 @@ class StepTwoRequest extends FormRequest
                 'required',
                 Rule::exists('instructors', 'id')
                     ->where('status', 'active')
+                    ->where('availability_status', InstructorAvailabilityStatus::Available->value)
                     ->where('payouts_enabled', true)
                     ->whereNotNull('stripe_account_id'),
             ],

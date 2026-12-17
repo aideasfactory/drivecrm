@@ -1,5 +1,5 @@
 <template>
-  <div v-if="staffBooking" class="min-h-screen flex flex-col">
+  <div v-if="staffBooking" class="onboarding-theme min-h-screen flex flex-col">
     <OnboardingHeader :current-step="6" :total-steps="6" :max-step-reached="6" />
 
     <main class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 flex-1">
@@ -13,12 +13,25 @@
 
       <Card class="mb-6">
         <CardContent class="p-8 space-y-6">
-          <Alert variant="default">
+          <Alert v-if="staffBooking.paid_by_gift_voucher" variant="default">
+            <Gift class="h-4 w-4" />
+            <AlertTitle>Paid by gift voucher</AlertTitle>
+            <AlertDescription>
+              Gift voucher {{ staffBooking.gift_voucher_code }} covered the whole booking ({{ staffBooking.gift_credit }}),
+              so there is nothing to pay and no payment link was sent. The lessons are confirmed and the student
+              receives their booking confirmation by email.
+            </AlertDescription>
+          </Alert>
+
+          <Alert v-else variant="default">
             <Mail class="h-4 w-4" />
             <AlertTitle>Payment link emailed</AlertTitle>
             <AlertDescription>
               A Stripe payment link for
-              {{ staffBooking.payment_mode === 'weekly' ? 'the first week' : 'the full amount' }} has been sent to
+              <template v-if="staffBooking.payment_mode === 'weekly'">the first week</template>
+              <template v-else-if="staffBooking.amount_to_pay">the {{ staffBooking.amount_to_pay }} left after gift voucher {{ staffBooking.gift_voucher_code }} ({{ staffBooking.gift_credit }})</template>
+              <template v-else>the full amount</template>
+              has been sent to
               <span class="font-medium text-foreground">{{ staffBooking.payment_link_sent_to }}</span>.
               The lessons are held until
               {{ staffBooking.hold_deadline || 'midnight' }} and released if unpaid. Once paid, the student
@@ -280,6 +293,7 @@ import {
   ChevronRight,
   CircleCheck,
   CircleHelp,
+  Gift,
   Mail,
   MessageSquare,
   Phone,

@@ -1,35 +1,43 @@
 <template>
-  <div class="min-h-screen">
+  <div class="onboarding-theme flex min-h-screen flex-col">
     <OnboardingHeader :current-step="1" :total-steps="6" :max-step-reached="page.props.maxStepReached || 1" />
 
-    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <main class="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 lg:py-12">
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <!-- Left Sidebar -->
-        <div class="lg:col-span-1 order-2 lg:order-1">
+        <!-- Left Sidebar (gift voucher promo on top, desktop) -->
+        <div class="lg:col-span-1 order-2 lg:order-1 flex flex-col gap-6">
+          <GiftVoucherPromoCard class="hidden lg:block" />
           <OnboardingLeftSidebar />
         </div>
 
         <!-- Main Form -->
-        <div class="lg:col-span-2 order-1 lg:order-2">
-          <Card>
-            <CardHeader>
-              <CardTitle class="text-3xl">Let's get to know you</CardTitle>
-              <CardDescription class="text-lg">
-                We'll send confirmations and your resume link to this email.
-              </CardDescription>
-            </CardHeader>
+        <div class="lg:col-span-2 order-1 lg:order-2 flex flex-col gap-6">
+          <!-- Gift voucher promo above the form on mobile, where the sidebar sits below -->
+          <GiftVoucherPromoCard slim class="lg:hidden" />
 
+          <StepIntro
+            :step="1"
+            title="Let's get to know you"
+            description="We'll send confirmations and your resume link to this email."
+          />
+
+          <Card>
             <CardContent>
               <!-- Prefilled user info banner -->
-              <div v-if="hasPrefill" class="mb-6 rounded-md border bg-muted/50 p-4">
-                <p class="text-sm font-medium">Purchasing lessons as:</p>
-                <p class="text-sm text-muted-foreground mt-1">
-                  {{ form.first_name }} {{ form.last_name }} ({{ form.email }})
-                </p>
+              <div v-if="hasPrefill" class="mb-6 flex items-center gap-3 rounded-lg border bg-muted/50 p-4">
+                <span class="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                  <UserRound class="size-5" />
+                </span>
+                <div class="min-w-0">
+                  <p class="text-xs font-medium text-muted-foreground">Purchasing lessons as</p>
+                  <p class="truncate text-sm font-semibold">
+                    {{ form.first_name }} {{ form.last_name }} <span class="font-normal text-muted-foreground">({{ form.email }})</span>
+                  </p>
+                </div>
               </div>
 
               <form novalidate @submit.prevent="submit" class="space-y-6">
-                <div v-if="!hasPrefill" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div v-if="!hasPrefill" class="grid grid-cols-1 md:grid-cols-2 gap-5">
                   <div class="space-y-2">
                     <Label for="first_name">
                       First name <span class="text-destructive">*</span>
@@ -38,6 +46,7 @@
                       id="first_name"
                       v-model="form.first_name"
                       type="text"
+                      class="h-11"
                       placeholder="Enter your first name"
                       autocomplete="given-name"
                       autocapitalize="words"
@@ -60,6 +69,7 @@
                       id="last_name"
                       v-model="form.last_name"
                       type="text"
+                      class="h-11"
                       placeholder="Enter your last name"
                       autocomplete="family-name"
                       autocapitalize="words"
@@ -79,152 +89,158 @@
                   <Label for="email">
                     Email address <span class="text-destructive">*</span>
                   </Label>
-                  <Input
-                    id="email"
-                    v-model="form.email"
-                    type="email"
-                    placeholder="your.email@example.com"
-                    inputmode="email"
-                    autocomplete="email"
-                    autocapitalize="off"
-                    spellcheck="false"
-                    maxlength="255"
-                        :aria-invalid="form.errors.email ? 'true' : undefined"
-                        :aria-describedby="form.errors.email ? 'email-error' : undefined"
-                        @blur="onFieldBlur('email')"
-                  />
+                  <div class="relative">
+                    <Mail class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      id="email"
+                      v-model="form.email"
+                      type="email"
+                      class="h-11 pl-9"
+                      placeholder="your.email@example.com"
+                      inputmode="email"
+                      autocomplete="email"
+                      autocapitalize="off"
+                      spellcheck="false"
+                      maxlength="255"
+                      :aria-invalid="form.errors.email ? 'true' : undefined"
+                      :aria-describedby="form.errors.email ? 'email-error' : undefined"
+                      @blur="onFieldBlur('email')"
+                    />
+                  </div>
                   <p v-if="form.errors.email" id="email-error" class="text-sm text-destructive flex items-start">
                     <AlertCircle class="mr-1 mt-0.5 h-4 w-4 shrink-0" />
                     <span>{{ form.errors.email }}</span>
                   </p>
                 </div>
 
-                <div class="space-y-2">
-                  <Label for="phone">
-                    Phone number <span class="text-destructive">*</span>
-                  </Label>
-                  <div class="flex gap-2">
-                    <select
-                      id="country-code"
-                      v-model="countryCode"
-                      aria-label="Country code"
-                      class="h-9 w-28 shrink-0 rounded-md border border-input bg-transparent dark:bg-input/30 px-3 py-1 text-base md:text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
-                    >
-                      <option v-for="country in countryCodes" :key="country.code" :value="country.code">
-                        {{ country.flag }} {{ country.code }}
-                      </option>
-                    </select>
-                    <Input
-                      id="phone"
-                      v-model="form.phone"
-                      type="tel"
-                      class="flex-1"
-                      placeholder="07710 896753"
-                      inputmode="tel"
-                      autocomplete="tel-national"
-                      :aria-invalid="form.errors.phone ? 'true' : undefined"
-                      :aria-describedby="form.errors.phone ? 'phone-error' : undefined"
-                      @blur="onFieldBlur('phone')"
-                    />
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  <div class="space-y-2">
+                    <Label for="phone">
+                      Phone number <span class="text-destructive">*</span>
+                    </Label>
+                    <div class="flex gap-2">
+                      <select
+                        id="country-code"
+                        v-model="countryCode"
+                        aria-label="Country code"
+                        class="h-11 w-24 shrink-0 cursor-pointer rounded-md border border-input bg-transparent dark:bg-input/30 px-2 py-1 text-base md:text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
+                      >
+                        <option v-for="country in countryCodes" :key="country.code" :value="country.code">
+                          {{ country.flag }} {{ country.code }}
+                        </option>
+                      </select>
+                      <Input
+                        id="phone"
+                        v-model="form.phone"
+                        type="tel"
+                        class="h-11 flex-1"
+                        placeholder="07710 896753"
+                        inputmode="tel"
+                        autocomplete="tel-national"
+                        :aria-invalid="form.errors.phone ? 'true' : undefined"
+                        :aria-describedby="form.errors.phone ? 'phone-error' : 'phone-hint'"
+                        @blur="onFieldBlur('phone')"
+                      />
+                    </div>
+                    <p v-if="form.errors.phone" id="phone-error" class="text-sm text-destructive flex items-start">
+                      <AlertCircle class="mr-1 mt-0.5 h-4 w-4 shrink-0" />
+                      <span>{{ form.errors.phone }}</span>
+                    </p>
+                    <p v-else id="phone-hint" class="text-xs text-muted-foreground">
+                      For lesson confirmations and updates
+                    </p>
                   </div>
-                  <p v-if="form.errors.phone" id="phone-error" class="text-sm text-destructive flex items-start">
-                    <AlertCircle class="mr-1 mt-0.5 h-4 w-4 shrink-0" />
-                    <span>{{ form.errors.phone }}</span>
-                  </p>
-                  <p class="text-sm text-muted-foreground flex items-center">
-                    <Info class="mr-1 h-4 w-4" />
-                    We'll use this for lesson confirmations and updates
-                  </p>
+
+                  <div class="space-y-2">
+                    <Label for="postcode">
+                      Pick-up postcode <span class="text-destructive">*</span>
+                    </Label>
+                    <div class="relative">
+                      <MapPin class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        id="postcode"
+                        v-model="form.postcode"
+                        type="text"
+                        class="h-11 pl-9 uppercase placeholder:normal-case"
+                        placeholder="e.g. SW1A 1AA"
+                        maxlength="8"
+                        autocomplete="postal-code"
+                        autocapitalize="characters"
+                        :aria-invalid="form.errors.postcode ? 'true' : undefined"
+                        :aria-describedby="form.errors.postcode ? 'postcode-error' : 'postcode-hint'"
+                        @blur="onFieldBlur('postcode')"
+                      />
+                    </div>
+                    <p v-if="form.errors.postcode" id="postcode-error" class="text-sm text-destructive flex items-start">
+                      <AlertCircle class="mr-1 mt-0.5 h-4 w-4 shrink-0" />
+                      <span>{{ form.errors.postcode }}</span>
+                    </p>
+                    <p v-else id="postcode-hint" class="text-xs text-muted-foreground">
+                      Where your instructor will pick you up
+                    </p>
+                  </div>
                 </div>
 
                 <div class="space-y-2">
-                  <Label for="postcode">
-                    Where are we picking you up? <span class="text-destructive">*</span>
-                  </Label>
-                  <Input
-                    id="postcode"
-                    v-model="form.postcode"
-                    type="text"
-                    class="uppercase"
-                    placeholder="e.g. SW1A 1AA"
-                    maxlength="8"
-                    autocomplete="postal-code"
-                    autocapitalize="characters"
-                        :aria-invalid="form.errors.postcode ? 'true' : undefined"
-                        :aria-describedby="form.errors.postcode ? 'postcode-error' : undefined"
-                        @blur="onFieldBlur('postcode')"
-                  />
-                  <p v-if="form.errors.postcode" id="postcode-error" class="text-sm text-destructive flex items-start">
-                    <AlertCircle class="mr-1 mt-0.5 h-4 w-4 shrink-0" />
-                    <span>{{ form.errors.postcode }}</span>
-                  </p>
-                  <p class="text-sm text-muted-foreground flex items-center">
-                    <MapPin class="mr-1 h-4 w-4" />
-                    Enter your postcode for lesson pickup location
-                  </p>
-                </div>
-
-                <div class="space-y-4 pt-4">
-                  <Separator />
-
-                  <div class="flex items-start space-x-3">
+                  <label
+                    for="privacy_consent"
+                    :class="[
+                      'flex cursor-pointer items-start gap-3 rounded-lg border p-4 transition-colors',
+                      privacyConsent ? 'border-primary/40 bg-primary/5' : 'hover:bg-muted/50',
+                      form.errors.privacy_consent ? 'border-destructive' : '',
+                    ]"
+                  >
                     <input
                       type="checkbox"
                       id="privacy_consent"
                       v-model="privacyConsent"
                       :aria-invalid="form.errors.privacy_consent ? 'true' : undefined"
                       :aria-describedby="form.errors.privacy_consent ? 'privacy_consent-error' : undefined"
-                      class="h-4 w-4 mt-1 rounded border-input text-primary focus:ring-2 focus:ring-ring focus:ring-offset-2 cursor-pointer"
+                      class="mt-0.5 size-4 shrink-0 cursor-pointer rounded accent-primary"
                     />
-                    <Label for="privacy_consent" class="block text-sm leading-relaxed cursor-pointer">
+                    <span class="text-sm leading-relaxed">
                       I have read and agree to the
-                      <a href="/terms-of-service" target="_blank" rel="noopener noreferrer" class="underline hover:text-primary whitespace-nowrap">Terms of Service</a>,
-                      <a href="https://just-drive.co.uk/privacy-policy/" target="_blank" rel="noopener noreferrer" class="underline hover:text-primary whitespace-nowrap">Privacy Policy</a>,
+                      <a href="/terms-of-service" target="_blank" rel="noopener noreferrer" class="font-medium underline underline-offset-4 hover:text-primary whitespace-nowrap">Terms of Service</a>,
+                      <a href="https://just-drive.co.uk/privacy-policy/" target="_blank" rel="noopener noreferrer" class="font-medium underline underline-offset-4 hover:text-primary whitespace-nowrap">Privacy Policy</a>
                       and
-                      <a href="https://just-drive.co.uk/cookies-policy/" target="_blank" rel="noopener noreferrer" class="underline hover:text-primary whitespace-nowrap">Cookie Policy</a>
-                    </Label>
-                  </div>
-                  <p v-if="form.errors.privacy_consent" id="privacy_consent-error" class="text-sm text-destructive flex items-start ml-7">
+                      <a href="https://just-drive.co.uk/cookies-policy/" target="_blank" rel="noopener noreferrer" class="font-medium underline underline-offset-4 hover:text-primary whitespace-nowrap">Cookie Policy</a>
+                    </span>
+                  </label>
+                  <p v-if="form.errors.privacy_consent" id="privacy_consent-error" class="text-sm text-destructive flex items-start">
                     <AlertCircle class="mr-1 mt-0.5 h-4 w-4 shrink-0" />
                     <span>{{ form.errors.privacy_consent }}</span>
                   </p>
-
                 </div>
 
-                <p class="text-xs text-muted-foreground">
-                  By submitting your details you agree to being contacted about driving lessons.
-                </p>
-
-                <Alert>
-                  <Shield class="h-4 w-4" />
-                  <AlertTitle>Your data is safe with us</AlertTitle>
-                  <AlertDescription>
-                    We'll only use your contact details to send booking confirmations, lesson reminders, and your personal resume link.
-                    You can unsubscribe from marketing emails at any time.
-                  </AlertDescription>
-                </Alert>
+                <div class="flex items-start gap-3 rounded-lg bg-muted/60 p-4 text-sm">
+                  <Shield class="mt-0.5 size-4 shrink-0 text-primary" />
+                  <p class="text-muted-foreground">
+                    <span class="font-semibold text-foreground">Your data is safe with us.</span>
+                    We only use your details for booking confirmations, lesson reminders and your personal resume link.
+                    By submitting you agree to being contacted about driving lessons, and you can unsubscribe from marketing emails at any time.
+                  </p>
+                </div>
               </form>
 
-              <div class="flex justify-between items-center mt-8">
-                <div class="flex items-center space-x-4 ml-auto">
-                  <Button
-                    @click="submit"
-                    :disabled="form.processing"
-                    class="cursor-pointer"
-                  >
-                    Next
-                    <ArrowRight v-if="!form.processing" class="ml-2 h-4 w-4" />
-                    <Spinner v-if="form.processing" class="ml-2 h-4 w-4 animate-spin" />
-                  </Button>
-                </div>
-              </div>
+              <StepActions class="mt-8">
+                <Button
+                  @click="submit"
+                  :disabled="form.processing"
+                  size="lg"
+                  class="min-w-[160px] cursor-pointer"
+                >
+                  Continue
+                  <ArrowRight v-if="!form.processing" class="h-4 w-4" />
+                  <Spinner v-if="form.processing" class="h-4 w-4 animate-spin" />
+                </Button>
+              </StepActions>
             </CardContent>
           </Card>
         </div>
       </div>
     </main>
 
-    <OnboardingFooter copyright-text="© 2024 DRIVE Driving School" />
+    <OnboardingFooter />
 
     <Toaster />
   </div>
@@ -233,25 +249,26 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { usePage, useForm } from '@inertiajs/vue3'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Separator } from '@/components/ui/separator'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Spinner } from '@/components/ui/spinner'
 import { Toaster } from '@/components/ui/toast'
 import OnboardingHeader from '@/components/Onboarding/OnboardingHeader.vue'
 import OnboardingFooter from '@/components/Onboarding/OnboardingFooter.vue'
 import OnboardingLeftSidebar from '@/components/Onboarding/OnboardingLeftSidebar.vue'
+import StepIntro from '@/components/Onboarding/StepIntro.vue'
+import StepActions from '@/components/Onboarding/StepActions.vue'
 import {
   MapPin,
+  Mail,
   Shield,
   AlertCircle,
-  Info,
-  ArrowRight
+  ArrowRight,
+  UserRound
 } from 'lucide-vue-next'
+import GiftVoucherPromoCard from '@/components/GiftVouchers/GiftVoucherPromoCard.vue'
 import {
   focusFirstError,
   toE164Phone,

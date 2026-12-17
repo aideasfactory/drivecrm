@@ -134,12 +134,17 @@ class CreateLessonPayoutAction
      * / invoice id, persist it, then use it. If it still cannot be resolved, return null
      * so the caller falls back to a plain transfer (no source_transaction) and log a
      * warning — existing flows must not break.
+     *
+     * Orders paid partly or wholly with gift credit return null: the card charge
+     * (if any) is smaller than the order, so the payout is a plain transfer from
+     * the main DRIVE balance, which the voucher sales fund. Amount and timing
+     * are unchanged.
      */
     protected function resolveSourceTransaction(Lesson $lesson): ?string
     {
         $order = $lesson->order;
 
-        if ($order === null) {
+        if ($order === null || $order->usesCredit()) {
             return null;
         }
 

@@ -1,71 +1,76 @@
 <template>
-  <Card class="lg:sticky lg:top-24">
-    <CardHeader>
-      <CardTitle>{{ contact.name }}</CardTitle>
-      <CardDescription class="space-y-2">
-        <div class="flex items-center">
-          <MapPin class="mr-2 h-4 w-4" />
-          <span>{{ contact.location }}</span>
-        </div>
-        <div class="flex items-center">
-          <Phone class="mr-2 h-4 w-4" />
-          <a :href="phoneHref" class="hover:text-primary hover:underline">{{ contact.phone }}</a>
-        </div>
-        <div class="flex items-center">
-          <Mail class="mr-2 h-4 w-4" />
-          <a :href="emailHref" class="hover:text-primary hover:underline">{{ contact.email }}</a>
-        </div>
-      </CardDescription>
-    </CardHeader>
+  <Card class="gap-0 overflow-hidden py-0 lg:sticky lg:top-24">
+    <!-- Step-specific content such as the booking summary comes first: it's what the learner is checking -->
+    <div v-if="$slots['extra-content']" class="border-b px-6 py-5">
+      <slot name="extra-content"></slot>
+    </div>
 
-    <CardContent class="space-y-6">
-      <div class="flex items-center flex-wrap gap-3">
-        <Badge variant="secondary" class="flex items-center bg-primary text-primary-foreground hover:bg-primary/90">
-          <Shield class="mr-1 h-3 w-3" />
-          DVSA Approved
-        </Badge>
-        <Badge variant="secondary" class="flex items-center bg-primary text-primary-foreground hover:bg-primary/90">
-          <Lock class="mr-1 h-3 w-3" />
-          Secure Checkout
-        </Badge>
-      </div>
-
-      <Separator />
-
+    <div class="space-y-5 px-6 py-5">
       <div>
-        <h4 class="font-semibold mb-3">Why book with us?</h4>
-        <ul class="space-y-2 text-sm">
-          <li class="flex items-start">
-            <CircleCheck class="mr-2 mt-0.5 h-4 w-4 flex-shrink-0" />
-            <span>Full refund policy - cancel up to 48 hours before</span>
+        <h3 class="text-base font-bold">{{ contact.name }}</h3>
+        <ul class="mt-3 space-y-2.5 text-sm">
+          <li class="flex items-center gap-3 text-muted-foreground">
+            <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+              <MapPin class="size-4" />
+            </span>
+            <span>{{ contact.location }}</span>
           </li>
-          <li class="flex items-start">
-            <CircleCheck class="mr-2 mt-0.5 h-4 w-4 flex-shrink-0" />
-            <span>Flexible scheduling - reschedule anytime</span>
+          <li>
+            <a :href="phoneHref" class="group flex items-center gap-3 text-muted-foreground transition-colors hover:text-foreground">
+              <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors group-hover:bg-primary/85">
+                <Phone class="size-4" />
+              </span>
+              <span>{{ contact.phone }}</span>
+            </a>
           </li>
-          <li class="flex items-start">
-            <CircleCheck class="mr-2 mt-0.5 h-4 w-4 flex-shrink-0" />
-            <span>Qualified DVSA approved instructors</span>
-          </li>
-          <li class="flex items-start">
-            <CircleCheck class="mr-2 mt-0.5 h-4 w-4 flex-shrink-0" />
-            <span>Modern dual-control vehicles</span>
+          <li>
+            <a :href="emailHref" class="group flex items-center gap-3 text-muted-foreground transition-colors hover:text-foreground">
+              <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors group-hover:bg-primary/85">
+                <Mail class="size-4" />
+              </span>
+              <span class="truncate">{{ contact.email }}</span>
+            </a>
           </li>
         </ul>
       </div>
 
-      <!-- Extra slot for step-specific content like booking summary -->
-      <slot name="extra-content"></slot>
-    </CardContent>
+      <div class="grid grid-cols-2 gap-2">
+        <div class="flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold">
+          <ShieldCheck class="size-4 shrink-0 text-primary" />
+          DVSA approved
+        </div>
+        <div class="flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold">
+          <Lock class="size-4 shrink-0 text-primary" />
+          Secure checkout
+        </div>
+      </div>
+
+      <div>
+        <h4 class="mb-3 text-sm font-bold">Why book with us?</h4>
+        <ul class="space-y-2.5 text-sm">
+          <li v-for="benefit in benefits" :key="benefit" class="flex items-start gap-2.5">
+            <span class="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+              <Check class="size-3" stroke-width="3" />
+            </span>
+            <span class="text-muted-foreground">{{ benefit }}</span>
+          </li>
+        </ul>
+      </div>
+    </div>
   </Card>
 </template>
 
 <script setup lang="ts">
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
-import { Separator } from '@/components/ui/separator'
-import { MapPin, Phone, Mail, Shield, Lock, CircleCheck } from 'lucide-vue-next'
+import { Card } from '@/components/ui/card'
+import { MapPin, Phone, Mail, ShieldCheck, Lock, Check } from 'lucide-vue-next'
 import { useSchoolContact } from '@/composables/useSchoolContact'
 
 const { contact, phoneHref, emailHref } = useSchoolContact()
+
+const benefits = [
+  'Full refund policy - cancel up to 48 hours before',
+  'Flexible scheduling - reschedule anytime',
+  'Qualified DVSA approved instructors',
+  'Modern dual-control vehicles',
+]
 </script>

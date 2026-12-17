@@ -22,6 +22,8 @@ class AcceptSlotOfferRequest extends FormRequest
     {
         return [
             'payment_mode' => ['sometimes', 'string', Rule::in([PaymentMode::UPFRONT->value, PaymentMode::WEEKLY->value])],
+            'use_credit' => ['sometimes', 'boolean'],
+            'expected_credit_pence' => ['sometimes', 'nullable', 'integer', 'min:0'],
         ];
     }
 }

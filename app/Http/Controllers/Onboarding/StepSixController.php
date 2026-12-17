@@ -4,20 +4,28 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Onboarding;
 
+use App\Actions\GiftVoucher\ClaimGiftVoucherAction;
+use App\Actions\LearnerCredit\ReserveCreditForOrderAction;
 use App\Actions\Onboarding\CreateOrderFromEnquiryAction;
 use App\Actions\Onboarding\CreateUserAndStudentFromEnquiryAction;
+use App\Enums\CreditActorSource;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMode;
+use App\Exceptions\LearnerCreditException;
 use App\Exceptions\SlotNoLongerAvailableException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Onboarding\ApplyDiscountCodeRequest;
+use App\Http\Requests\Onboarding\ApplyGiftVoucherCodeRequest;
 use App\Http\Requests\Onboarding\StepSixRequest;
 use App\Jobs\SyncBookingEnquiryToBirdJob;
 use App\Models\Enquiry;
+use App\Models\GiftVoucher;
 use App\Models\Instructor;
+use App\Models\LearnerCreditLot;
 use App\Models\Order;
 use App\Models\Package;
 use App\Models\Student;
+use App\Models\User;
 use App\Services\DiscountService;
 use App\Services\OrderService;
 use App\Services\PackageService;
@@ -25,6 +33,7 @@ use App\Services\PriceUpliftService;
 use App\Services\StripeService;
 use App\Support\BookingPayments;
 use App\Support\Discounts;
+use App\Support\GiftVouchers;
 use App\Support\TestPassGuarantee;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -44,6 +53,8 @@ class StepSixController extends Controller
         protected PriceUpliftService $priceUpliftService,
         protected PackageService $packageService,
         protected DiscountService $discountService,
+        protected ClaimGiftVoucherAction $claimGiftVoucher,
+        protected ReserveCreditForOrderAction $reserveCreditForOrder,
     ) {}
 
     /**
@@ -162,6 +173,11 @@ class StepSixController extends Controller
             // Discount code data
             'discount' => Discounts::withSummary($discount),
 
+            // Gift voucher code typed at this step (GV-28), by the learner or
+            // by staff booking on their behalf. An existing credit balance is
+            // never shown or offered on web onboarding.
+            'giftVoucher' => $this->giftVoucherSummary($enquiry),
+
             'holdMinutes' => BookingPayments::learnerHoldMinutes(),
             'weeklyPaymentDueHours' => BookingPayments::weeklyPaymentDueHoursBeforeLesson(),
 
@@ -199,6 +215,159 @@ class StepSixController extends Controller
         $this->discountService->removeFromEnquiry($request->get('enquiry'));
 
         return back()->with('success', 'Discount code removed');
+    }
+
+    /**
+     * Apply a gift voucher code typed by the learner, or by staff booking on
+     * their behalf (GV-28). The code is only checked here; it is claimed onto
+     * the learner's account and put towards this booking when paying in full.
+     * Pay weekly cannot use it.
+     */
+    public function applyGiftVoucher(ApplyGiftVoucherCodeRequest $request): RedirectResponse
+    {
+        $enquiry = $request->get('enquiry');
+
+        $voucher = GiftVoucher::query()->where('code', GiftVoucher::normaliseCode($request->validated('voucher_code')))->first();
+
+        $error = match (true) {
+            $voucher === null => LearnerCreditException::notFound()->getMessage(),
+            $voucher->isCancelled() => LearnerCreditException::cancelled()->getMessage(),
+            $voucher->isExpired() => LearnerCreditException::expired($voucher->expires_at)->getMessage(),
+            ! $voucher->isClaimable() && ! $this->voucherClaimedByEnquiryStudent($enquiry, $voucher) => LearnerCreditException::alreadyClaimed()->getMessage(),
+            default => null,
+        };
+
+        if ($error) {
+            return back()->withErrors(['voucher_code' => $error]);
+        }
+
+        $data = $enquiry->data ?? [];
+        $data['gift_voucher'] = ['id' => $voucher->id, 'code' => $voucher->code];
+        $enquiry->data = $data;
+        $enquiry->save();
+
+        return back()->with('success', 'Gift voucher applied');
+    }
+
+    public function removeGiftVoucher(Request $request): RedirectResponse
+    {
+        $this->forgetGiftVoucher($request->get('enquiry'));
+
+        return back()->with('success', 'Gift voucher removed');
+    }
+
+    /**
+     * @return array{code: string, value_pence: int, value: string, expires_at: string|null, expires_on: string}|null
+     */
+    protected function giftVoucherSummary(Enquiry $enquiry): ?array
+    {
+        $voucher = $this->appliedGiftVoucher($enquiry);
+
+        if (! $voucher) {
+            return null;
+        }
+
+        $value = $voucher->isClaimable() ? $voucher->remaining_pence : $this->voucherLotRemaining($voucher);
+
+        return [
+            'code' => $voucher->code,
+            'value_pence' => $value,
+            'value' => GiftVouchers::formatPence($value),
+            'expires_at' => $voucher->expires_at?->toIso8601String(),
+            'expires_on' => GiftVouchers::formatDate($voucher->expires_at),
+        ];
+    }
+
+    protected function appliedGiftVoucher(Enquiry $enquiry): ?GiftVoucher
+    {
+        $id = $enquiry->data['gift_voucher']['id'] ?? null;
+
+        return $id ? GiftVoucher::query()->find($id) : null;
+    }
+
+    protected function forgetGiftVoucher(Enquiry $enquiry): void
+    {
+        $data = $enquiry->data ?? [];
+        unset($data['gift_voucher']);
+        $enquiry->data = $data;
+        $enquiry->save();
+    }
+
+    /**
+     * A learner who claimed the code on an earlier attempt at this booking
+     * (e.g. went back from Stripe) can still put it towards this one.
+     */
+    protected function voucherClaimedByEnquiryStudent(Enquiry $enquiry, GiftVoucher $voucher): bool
+    {
+        $studentId = $enquiry->getStepData(6)['student_id'] ?? null;
+
+        return $studentId !== null && (int) $voucher->claimed_by_student_id === (int) $studentId;
+    }
+
+    protected function voucherLotRemaining(GiftVoucher $voucher): int
+    {
+        return (int) (LearnerCreditLot::query()->where('gift_voucher_id', $voucher->id)->value('remaining_pence') ?? 0);
+    }
+
+    /**
+     * Claim the typed voucher onto the learner's balance without setting any
+     * credit aside (weekly checkout: the balance is spent later in the app).
+     *
+     * @throws LearnerCreditException
+     */
+    protected function claimGiftVoucherOnly(GiftVoucher $voucher, Student $student, bool $isStaffBooking, ?User $staffUser): void
+    {
+        if ((int) $voucher->claimed_by_student_id !== $student->id) {
+            ($this->claimGiftVoucher)($student, $voucher->code, ...$this->giftVoucherActor($student, $isStaffBooking, $staffUser));
+        }
+    }
+
+    /**
+     * Claim the typed voucher onto the learner's account (if not already
+     * theirs) and set its value aside for this pay-in-full order, in the
+     * same transaction as the order. Returns the credit applied.
+     *
+     * @throws LearnerCreditException
+     */
+    protected function applyGiftVoucherToOrder(GiftVoucher $voucher, Student $student, Order $order, bool $isStaffBooking, ?User $staffUser): int
+    {
+        [$actorSource, $actor] = $this->giftVoucherActor($student, $isStaffBooking, $staffUser);
+
+        if ((int) $voucher->claimed_by_student_id !== $student->id) {
+            $voucher = ($this->claimGiftVoucher)($student, $voucher->code, $actorSource, $actor);
+        }
+
+        $lot = LearnerCreditLot::query()->where('gift_voucher_id', $voucher->id)->first();
+        $value = (int) ($lot?->remaining_pence ?? 0);
+
+        if ($lot?->isExpired()) {
+            throw LearnerCreditException::expired($lot->expires_at);
+        }
+
+        if ($value <= 0) {
+            return 0;
+        }
+
+        $applied = ($this->reserveCreditForOrder)($order->refresh(), null, $value, $actorSource, $actor, $lot->id);
+
+        if ($applied === 0 && $lot->refresh()->isExpired()) {
+            throw LearnerCreditException::expired($lot->expires_at);
+        }
+
+        return $applied;
+    }
+
+    /**
+     * Who the voucher claim and credit hold are logged against: the staff
+     * member on a staff booking, otherwise the learner.
+     *
+     * @return array{0: CreditActorSource, 1: User|null}
+     */
+    protected function giftVoucherActor(Student $student, bool $isStaffBooking, ?User $staffUser): array
+    {
+        return $isStaffBooking
+            ? [CreditActorSource::Staff, $staffUser]
+            : [CreditActorSource::Learner, $student->user];
     }
 
     protected function formatPence(int $pence): string
@@ -328,6 +497,21 @@ class StepSixController extends Controller
                 : BookingPayments::learnerHoldExpiresAt();
             $order->save();
 
+            // Gift voucher typed at this step (by the learner, or by staff on
+            // their behalf). Pay in full: claimed and put towards this order.
+            // Weekly: claimed onto the balance only, for later use in the app;
+            // credit never pays weekly.
+            $giftVoucher = $this->appliedGiftVoucher($enquiry);
+            $giftCreditPence = 0;
+            $isStaffBooking = $enquiry->isStaffBooking();
+
+            if ($giftVoucher && $paymentMode === PaymentMode::UPFRONT) {
+                $giftCreditPence = $this->applyGiftVoucherToOrder($giftVoucher, $student, $order, $isStaffBooking, $request->user());
+            } elseif ($giftVoucher) {
+                $this->claimGiftVoucherOnly($giftVoucher, $student, $isStaffBooking, $request->user());
+            }
+            $order->refresh();
+
             Log::info('Order created successfully', [
                 'order_id' => $order->id,
                 'status' => $order->status->value,
@@ -344,6 +528,8 @@ class StepSixController extends Controller
                 'student_id' => $student->id,
                 'order_id' => $order->id,
                 'payment_status' => 'pending',
+                'gift_voucher_code' => $giftVoucher?->code,
+                'gift_credit_pence' => $giftCreditPence,
             ]);
             $enquiry->current_step = 6;
             $enquiry->max_step_reached = max($enquiry->max_step_reached, 6);
@@ -356,10 +542,21 @@ class StepSixController extends Controller
                 'enquiry_id' => $enquiry->id,
             ]);
 
-            if ($enquiry->isStaffBooking()) {
+            if ($order->usesCredit() && $order->amountDueByCardPence() === 0) {
+                // Staff bookings too: nothing is left to pay, so no payment link
+                Log::info('Onboarding booking fully paid by gift voucher - no card step', [
+                    'order_id' => $order->id,
+                    'credit_applied_pence' => $order->credit_applied_pence,
+                    'enquiry_id' => $enquiry->id,
+                    'staff_booking' => $enquiry->getStaffBooking(),
+                ]);
+                $sessionResult = ['success' => true, 'session_id' => null, 'url' => route('onboarding.complete', ['uuid' => $enquiry->id]), 'paid_by_credit' => true];
+            } elseif ($enquiry->isStaffBooking()) {
+                // The link charges only what is left after any gift credit
                 Log::info('Handling staff booking - emailing payment link to student', [
                     'order_id' => $order->id,
                     'payment_mode' => $paymentMode->value,
+                    'credit_applied_pence' => $order->credit_applied_pence,
                     'enquiry_id' => $enquiry->id,
                     'staff_booking' => $enquiry->getStaffBooking(),
                 ]);
@@ -395,6 +592,13 @@ class StepSixController extends Controller
 
             DB::commit();
 
+            if (! empty($sessionResult['paid_by_credit'])) {
+                $this->orderService->confirmUpfrontPayment($order, null);
+
+                $enquiry->setStepData(6, array_merge($enquiry->getStepData(6) ?? [], ['payment_status' => 'completed']));
+                $enquiry->save();
+            }
+
             SyncBookingEnquiryToBirdJob::dispatchSafely($enquiry);
 
             Log::info('Onboarding checkout session created', [
@@ -417,6 +621,14 @@ class StepSixController extends Controller
             return redirect()
                 ->route('onboarding.step4', ['uuid' => $enquiry->id])
                 ->with('error', 'Sorry, one or more of your lesson times are no longer available. Please choose a new time.');
+        } catch (LearnerCreditException $e) {
+            DB::rollBack();
+
+            $this->forgetGiftVoucher($enquiry);
+
+            return redirect()
+                ->route('onboarding.step6', ['uuid' => $enquiry->id])
+                ->with('error', $e->getMessage().' The gift voucher has been removed. Please check the total before paying.');
         } catch (\Exception $e) {
             DB::rollBack();
 

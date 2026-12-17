@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Actions\Shared\LogActivityAction;
 use App\Enums\BusinessType;
+use App\Enums\InstructorAvailabilityStatus;
+use App\Enums\InstructorFullReason;
 use App\Enums\ItsaEnrolmentStatus;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -35,6 +37,10 @@ class Instructor extends Model
         'rating',
         'transmission_type',
         'status',
+        'availability_status',
+        'availability_status_reason',
+        'availability_status_notes',
+        'availability_status_changed_at',
         'pdi_status',
         'priority',
         'price_uplift_pence',
@@ -56,6 +62,10 @@ class Instructor extends Model
         'mtd_itsa_status_checked_at',
     ];
 
+    protected $hidden = [
+        'calendar_feed_token',
+    ];
+
     protected function casts(): array
     {
         return [
@@ -74,6 +84,9 @@ class Instructor extends Model
             'mtd_itsa_status' => ItsaEnrolmentStatus::class,
             'mtd_itsa_status_checked_at' => 'datetime',
             'merged_at' => 'datetime',
+            'availability_status' => InstructorAvailabilityStatus::class,
+            'availability_status_reason' => InstructorFullReason::class,
+            'availability_status_changed_at' => 'datetime',
         ];
     }
 
@@ -243,6 +256,14 @@ class Instructor extends Model
     }
 
     /**
+     * Get Full/Available status change history for this instructor.
+     */
+    public function availabilityStatusLogs(): HasMany
+    {
+        return $this->hasMany(InstructorAvailabilityStatusLog::class);
+    }
+
+    /**
      * Get this instructor's progress-tracker framework categories.
      */
     public function progressCategories(): HasMany
@@ -302,6 +323,50 @@ class Instructor extends Model
     public function scopeActive($query)
     {
         return $query->where('status', 'active');
+    }
+
+    /**
+     * Scope query to instructors accepting new learners (not marked Full).
+     */
+    public function scopeAvailableForNewLearners($query)
+    {
+        return $query->where('availability_status', InstructorAvailabilityStatus::Available->value);
+    }
+
+    /**
+     * Scope query to instructors marked as Full (temporarily deactivated for new learners).
+     */
+    public function scopeMarkedFull($query)
+    {
+        return $query->where('availability_status', InstructorAvailabilityStatus::Full->value);
+    }
+
+    /**
+     * Whether this instructor is marked as Full (not accepting new learners from DRIVE).
+     */
+    public function isMarkedFull(): bool
+    {
+        return $this->availability_status === InstructorAvailabilityStatus::Full;
+    }
+
+    /**
+     * Whether this instructor is accepting new learners from DRIVE.
+     */
+    public function isAvailableForNewLearners(): bool
+    {
+        return ! $this->isMarkedFull();
+    }
+
+    /**
+     * Human-readable reason label when marked as Full.
+     */
+    public function availabilityReasonLabel(): ?string
+    {
+        if (! $this->isMarkedFull()) {
+            return null;
+        }
+
+        return $this->availability_status_reason?->label() ?? InstructorFullReason::Full->label();
     }
 
     /**

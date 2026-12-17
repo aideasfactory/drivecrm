@@ -85,6 +85,13 @@ class StudentTransferRequest extends FormRequest
                 );
             }
 
+            if ($destination->isMarkedFull()) {
+                $validator->errors()->add(
+                    'destination_instructor_id',
+                    'Selected instructor is currently marked as Full and not accepting new learners.',
+                );
+            }
+
             if ($validator->errors()->isNotEmpty()) {
                 return;
             }

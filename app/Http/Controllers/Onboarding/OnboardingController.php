@@ -151,12 +151,17 @@ class OnboardingController extends Controller
                 'weekly_instalment' => $order->isWeekly() ? $order->formatted_weekly_instalment : null,
             ] : null,
             'booking' => $buildBookingConfirmation($enquiry, $order),
-            // Only the learner's own payment counts — staff bookings land here unpaid
-            'purchaseEvent' => $isPaid ? $orderService->claimPurchaseEvent($order) : null,
+            // Only the learner's own payment counts — staff bookings land here
+            // unpaid, or paid in full by a gift voucher staff entered
+            'purchaseEvent' => $isPaid && ! $enquiry->isStaffBooking() ? $orderService->claimPurchaseEvent($order) : null,
             'staffBooking' => $enquiry->isStaffBooking() ? [
                 'payment_mode' => $step6['payment_mode'] ?? null,
                 'payment_link_sent_to' => $step6['payment_link_sent_to'] ?? null,
                 'hold_deadline' => $step6['hold_deadline'] ?? null,
+                'paid_by_gift_voucher' => $isPaid && $order->usesCredit() && $order->amountDueByCardPence() === 0,
+                'gift_voucher_code' => $step6['gift_voucher_code'] ?? null,
+                'gift_credit' => $order?->usesCredit() ? '£'.number_format($order->credit_applied_pence / 100, 2) : null,
+                'amount_to_pay' => $order?->usesCredit() ? '£'.number_format($order->amountDueByCardPence() / 100, 2) : null,
             ] : null,
         ]);
     }

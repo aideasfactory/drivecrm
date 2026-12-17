@@ -30,6 +30,8 @@ enum EmailTemplateKey: string
     case LearnerLessonResourcesAssigned = 'learner.lesson_resources_assigned';
     case LearnerLessonResourceRecommendations = 'learner.lesson_resource_recommendations';
     case LearnerLessonFeedbackRequest = 'learner.lesson_feedback_request';
+    case LearnerGiftVoucher = 'learner.gift_voucher';
+    case LearnerGiftVoucherReceipt = 'learner.gift_voucher_receipt';
     case InstructorWelcome = 'instructor.welcome';
     case InstructorStripeSetupLink = 'instructor.stripe_setup_link';
     case InstructorStudentAssigned = 'instructor.student_assigned';

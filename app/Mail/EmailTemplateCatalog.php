@@ -168,12 +168,13 @@ final class EmailTemplateCatalog
                 'booking_fee' => 'Booking fee due now (blank when none)',
                 'digital_fee' => 'Digital fee due now (blank when none)',
                 'guarantee_fee' => 'Pass Your Test Guarantee charge due now (blank when none or free)',
-                'total' => 'Amount to pay now, including fees (whole order, or the first week)',
+                'gift_credit' => 'Gift voucher credit taken off a pay-in-full booking (blank when none)',
+                'total' => 'Amount to pay now, including fees, after any gift voucher (whole order, or the first week)',
                 'first_lesson_date' => 'First lesson date (blank if none booked yet)',
                 'lesson_details' => 'Every booked lesson, one per line: date, start time, duration, instructor and pickup point (parts with no value are left out)',
                 'pay_by' => 'Payment deadline before the lessons are released (blank if held until paid)',
                 'weekly_payment_due_hours' => 'Hours before each weekly lesson its payment is due',
-            ], 'Complete Your Payment for Driving Lessons', 'Hello {{recipient_name}}!', "{{#if booked_by_staff}}Our bookings team has booked driving lessons for {{#if booked_by_contact}}**{{learner_name}}**{{else}}you{{/if}} with **{{instructor_name}}**. Please complete the payment to confirm the booking.{{else}}Your instructor **{{instructor_name}}** has booked driving lessons for {{#if booked_by_contact}}**{{learner_name}}**{{else}}you{{/if}}. Please complete the payment to confirm the booking.{{/if}}\n\n**Booking Details:**\nPackage: {{package_name}}\nNumber of lessons: {{lessons_count}}\nInstructor: {{instructor_name}}\n{{#if has_fees}}{{#if pay_weekly}}".self::PAYMENT_COST_LINES.'{{else}}'.self::ORDER_COST_LINES."{{/if}}{{/if}}\n{{#if pay_weekly}}First week{{else}}Total{{/if}}: {{total}}\n".self::LESSON_DETAILS_LINES."\n\nPlease complete your payment using the link below to confirm your lessons.\n\n{{action_button}}\n\n{{#if pay_by}}Please pay by **{{pay_by}}**. If payment isn't made by then, the lessons will be released and offered to other learners.{{else}}The lessons are held for you until payment is made.{{/if}}{{#if pay_weekly}}\n\nAfter the first week, each lesson is invoiced by email and due {{weekly_payment_due_hours}} hours before it takes place.{{/if}}\n{{#if booked_by_contact}}\nThis booking was made for: **{{learner_name}}**{{/if}}", "Safe driving,\nThe Driving School Team", 'Pay Now', [
+            ], 'Complete Your Payment for Driving Lessons', 'Hello {{recipient_name}}!', "{{#if booked_by_staff}}Our bookings team has booked driving lessons for {{#if booked_by_contact}}**{{learner_name}}**{{else}}you{{/if}} with **{{instructor_name}}**. Please complete the payment to confirm the booking.{{else}}Your instructor **{{instructor_name}}** has booked driving lessons for {{#if booked_by_contact}}**{{learner_name}}**{{else}}you{{/if}}. Please complete the payment to confirm the booking.{{/if}}\n\n**Booking Details:**\nPackage: {{package_name}}\nNumber of lessons: {{lessons_count}}\nInstructor: {{instructor_name}}\n{{#if has_fees}}{{#if pay_weekly}}".self::PAYMENT_COST_LINES.'{{else}}'.self::ORDER_COST_LINES."{{/if}}{{/if}}{{#if gift_credit}}\nGift voucher: -{{gift_credit}}{{/if}}\n{{#if pay_weekly}}First week{{else}}{{#if gift_credit}}Left to pay{{else}}Total{{/if}}{{/if}}: {{total}}\n".self::LESSON_DETAILS_LINES."\n\nPlease complete your payment using the link below to confirm your lessons.\n\n{{action_button}}\n\n{{#if pay_by}}Please pay by **{{pay_by}}**. If payment isn't made by then, the lessons will be released and offered to other learners.{{else}}The lessons are held for you until payment is made.{{/if}}{{#if pay_weekly}}\n\nAfter the first week, each lesson is invoiced by email and due {{weekly_payment_due_hours}} hours before it takes place.{{/if}}\n{{#if booked_by_contact}}\nThis booking was made for: **{{learner_name}}**{{/if}}", "Safe driving,\nThe Driving School Team", 'Pay Now', [
                 'booked_by_contact' => 'A contact (e.g. parent) is paying on behalf of the learner',
                 'booked_by_staff' => 'The head-office bookings team made the booking',
                 'pay_weekly' => 'The order is paid weekly (the amount due now is the first week)',
@@ -320,6 +321,30 @@ final class EmailTemplateCatalog
                 'booked_by_contact' => 'A contact (e.g. parent) booked on behalf of the learner',
                 'guarantee_included_free' => 'The Pass Your Test Guarantee is included free',
             ]),
+
+            self::entry(EmailTemplateKey::LearnerGiftVoucher, 'Gift voucher', $audience, 'Sent when a gift voucher is paid for: to the recipient when sent as a gift, otherwise to the buyer. Staff can resend it from Gift Vouchers.', [
+                'recipient_name' => 'Recipient name (or the buyer when not sent as a gift)',
+                'buyer_name' => 'Buyer name',
+                'amount' => 'Voucher value, e.g. £50.00',
+                'code' => 'The eight-character voucher code',
+                'message' => 'Personal message from the buyer, plain text (blank when none)',
+                'onboarding_url' => 'Link to book lessons on the website',
+                'app_url' => 'Link to the DRIVE app (blank when not configured)',
+                'expires_on' => 'Date the voucher expires, e.g. 10 December 2027 (12 months from purchase)',
+                'app_name' => 'Application name',
+            ], 'Your {{amount}} {{app_name}} gift voucher', 'Hello {{recipient_name}}!', "{{#if is_gift}}**{{buyer_name}}** has sent you a **{{amount}}** {{app_name}} driving lessons gift voucher.{{else}}Here is your **{{amount}}** {{app_name}} driving lessons gift voucher.{{/if}}\n\n**Your voucher code:**\n\n# {{code}}\n\n**Value:** {{amount}}\n**Valid until:** {{expires_on}}\n\n{{#if message}}**Message:**\n\n> {{message}}\n\n{{/if}}**How to use it**\n\n1. New to {{app_name}}? Start booking at {{onboarding_url}} and enter the code at the payment step.\n2. Already learning with us? Open the {{app_name}} app and add the code to your credit.{{#if app_url}} Get the app: {{app_url}}{{/if}}\n\nThe code can be used once and is valid until {{expires_on}}. Its value is added to your credit and can pay for lessons, booking and digital fees until that date; anything unused by then expires.", "Happy driving,\nThe {{app_name}} Team", null, [
+                'is_gift' => 'The voucher was sent as a gift by someone else',
+            ]),
+
+            self::entry(EmailTemplateKey::LearnerGiftVoucherReceipt, 'Gift voucher receipt', $audience, 'Sent to the buyer of a gift voucher that was sent to someone else, confirming the payment and who it was sent to.', [
+                'buyer_name' => 'Buyer name',
+                'recipient_name' => 'Recipient name',
+                'recipient_email' => 'Recipient email',
+                'amount' => 'Amount paid, e.g. £50.00',
+                'purchase_date' => 'Purchase date',
+                'stripe_reference' => 'Payment reference',
+                'app_name' => 'Application name',
+            ], 'Receipt: your {{amount}} {{app_name}} gift voucher', 'Hello {{buyer_name}},', "Thank you for buying a {{app_name}} gift voucher.\n\n**Amount paid:** {{amount}}\n**Date:** {{purchase_date}}\n**Sent to:** {{recipient_name}} ({{recipient_email}})\n**Reference:** {{stripe_reference}}\n\nThe voucher email has been sent to {{recipient_name}}. They can use the code to book driving lessons on the website or in the {{app_name}} app.", "Thanks,\nThe {{app_name}} Team", null),
 
             self::entry(EmailTemplateKey::LearnerInstructorOnWay, 'Instructor on the way', $audience, 'Sent when the instructor taps “on my way” for a lesson.', [
                 'recipient_name' => 'Booker first name',
@@ -575,7 +600,7 @@ final class EmailTemplateCatalog
     private static function sharedDefinitions(): array
     {
         return [
-            self::entry(EmailTemplateKey::SharedNewMessage, 'New in-app message', EmailTemplateAudience::Both->value, 'Sent to an instructor or learner when they receive a new in-app message.', [
+            self::entry(EmailTemplateKey::SharedNewMessage, 'New in-app message', EmailTemplateAudience::Both->value, 'Sent when a new in-app message is received in a head office (support) conversation. Not sent for instructor/learner or broadcast messages.', [
                 'recipient_name' => 'Recipient name',
                 'sender_name' => 'Sender name',
                 'message_excerpt' => 'Short excerpt of the message',
