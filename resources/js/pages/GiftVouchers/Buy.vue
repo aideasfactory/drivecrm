@@ -9,9 +9,11 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
-import { CarFront, Clock, Gift, Lock, Mail, Sparkles } from 'lucide-vue-next'
+import { AlertCircle, CarFront, Check, Clock, Gift, Lock, Mail, ShieldCheck, Sparkles, Star } from 'lucide-vue-next'
 import { store } from '@/routes/gift-vouchers'
 import FestiveVoucher from '@/components/GiftVouchers/FestiveVoucher.vue'
+import PublicHeader from '@/components/Onboarding/PublicHeader.vue'
+import OnboardingFooter from '@/components/Onboarding/OnboardingFooter.vue'
 
 interface VoucherAmount {
     amount_pence: number
@@ -23,7 +25,7 @@ const props = defineProps<{
     amounts: VoucherAmount[]
     messageMaxLength: number
     cancelled: boolean
-    onboardingUrl: string
+    bookingUrl: string
 }>()
 
 /** Highlighted as "Popular" and picked by default when it is on offer. */
@@ -64,25 +66,33 @@ function submit(): void {
 </script>
 
 <template>
-    <div class="min-h-screen bg-gradient-to-b from-red-50 via-background to-muted dark:from-red-950/30">
+    <div class="onboarding-theme flex min-h-screen flex-col">
         <Head :title="`${appName} gift vouchers`" />
 
-        <div class="mx-auto flex max-w-6xl flex-col gap-10 px-4 py-12 sm:px-6 lg:py-16">
+        <PublicHeader>
+            <span class="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                <ShieldCheck class="size-4 text-primary" />
+                Secure checkout
+            </span>
+        </PublicHeader>
+
+        <main class="mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 py-10 sm:px-6 lg:py-14">
             <header class="mx-auto flex max-w-2xl flex-col items-center gap-4 text-center">
                 <span
-                    class="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-white shadow-sm"
+                    class="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-primary-foreground shadow-sm"
                 >
-                    <Sparkles class="h-3.5 w-3.5 text-amber-200" />
+                    <Sparkles class="size-3.5" />
                     The perfect Christmas gift
                 </span>
-                <h1 class="text-4xl font-bold tracking-tight sm:text-5xl">Give the gift of driving</h1>
+                <h1 class="text-4xl font-black tracking-tight sm:text-5xl">Give the gift of driving</h1>
                 <p class="text-lg text-muted-foreground">
                     A {{ appName }} gift voucher is credit towards driving lessons, valid for 12 months, and it lands
                     in their inbox the moment you pay.
                 </p>
             </header>
 
-            <Alert v-if="cancelled" class="mx-auto max-w-2xl">
+            <Alert v-if="cancelled" class="mx-auto max-w-2xl rounded-xl">
+                <AlertCircle class="h-4 w-4" />
                 <AlertDescription>Payment was cancelled and nothing was charged. You can try again below.</AlertDescription>
             </Alert>
 
@@ -124,11 +134,11 @@ function submit(): void {
                         <Card>
                             <CardContent class="flex flex-col gap-4">
                                 <div v-for="reason in reasons" :key="reason.title" class="flex items-start gap-3">
-                                    <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600 dark:bg-red-950/50 dark:text-red-300">
+                                    <div class="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
                                         <component :is="reason.icon" class="h-4 w-4" />
                                     </div>
                                     <div>
-                                        <p class="text-sm font-medium">{{ reason.title }}</p>
+                                        <p class="text-sm font-bold">{{ reason.title }}</p>
                                         <p class="text-sm text-muted-foreground">{{ reason.text }}</p>
                                     </div>
                                 </div>
@@ -140,7 +150,12 @@ function submit(): void {
                 <!-- Purchase form -->
                 <Card class="lg:col-span-3">
                     <CardHeader>
-                        <CardTitle class="flex items-center gap-2"><Gift class="h-5 w-5 text-red-600" /> Buy a gift voucher</CardTitle>
+                        <CardTitle class="flex items-center gap-2 text-xl font-black">
+                            <span class="flex size-9 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                                <Gift class="size-4" />
+                            </span>
+                            Buy a gift voucher
+                        </CardTitle>
                         <CardDescription>No account needed. You'll pay securely with Stripe.</CardDescription>
                     </CardHeader>
                     <CardContent>
@@ -151,24 +166,28 @@ function submit(): void {
                         <form v-else class="space-y-6" novalidate @submit.prevent="submit">
                             <div class="space-y-2">
                                 <Label>Choose an amount <span class="text-destructive">*</span></Label>
-                                <div class="grid grid-cols-4 gap-2 pt-2 sm:grid-cols-7">
+                                <div class="grid grid-cols-4 gap-2 pt-3 sm:grid-cols-7" role="radiogroup" aria-label="Voucher amount">
                                     <button
                                         v-for="amount in amounts"
                                         :key="amount.amount_pence"
                                         type="button"
-                                        :aria-pressed="form.amount_pence === amount.amount_pence"
-                                        class="relative cursor-pointer rounded-lg border-2 px-2 py-2.5 text-center text-base font-semibold tabular-nums transition"
+                                        role="radio"
+                                        :aria-checked="form.amount_pence === amount.amount_pence"
+                                        class="relative cursor-pointer rounded-xl border bg-card px-2 py-3 text-center text-base font-bold tabular-nums transition-all outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                                         :class="
                                             form.amount_pence === amount.amount_pence
-                                                ? 'border-red-600 bg-red-50 text-red-700 shadow-sm dark:bg-red-950/40 dark:text-red-300'
-                                                : 'border-border hover:border-red-300 hover:bg-red-50/50 dark:hover:bg-red-950/20'
+                                                ? 'border-primary bg-primary text-primary-foreground shadow-md'
+                                                : amount.amount_pence === POPULAR_AMOUNT_PENCE
+                                                  ? 'border-primary/50 hover:shadow-sm'
+                                                  : 'hover:border-foreground/25 hover:shadow-sm'
                                         "
                                         @click="form.amount_pence = amount.amount_pence"
                                     >
                                         <span
                                             v-if="amount.amount_pence === POPULAR_AMOUNT_PENCE"
-                                            class="absolute -top-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-red-600 px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-tight tracking-wide text-white"
+                                            class="absolute -top-2.5 left-1/2 inline-flex -translate-x-1/2 items-center gap-0.5 whitespace-nowrap rounded-full border-2 border-card bg-foreground px-1.5 py-0.5 text-[9px] font-bold uppercase leading-tight tracking-wide text-background"
                                         >
+                                            <Star class="size-2 fill-current" />
                                             Popular
                                         </span>
                                         {{ amount.label.replace(/\.00$/, '') }}
@@ -191,19 +210,19 @@ function submit(): void {
                             </div>
 
                             <div
-                                class="flex items-start gap-3 rounded-lg border p-4 transition"
-                                :class="form.send_as_gift ? 'border-red-300 bg-red-50/60 dark:border-red-900 dark:bg-red-950/30' : ''"
+                                class="flex items-start gap-3 rounded-xl border p-4 transition-colors"
+                                :class="form.send_as_gift ? 'border-primary/40 bg-primary/5' : 'hover:bg-muted/50'"
                             >
                                 <Checkbox id="send_as_gift" :model-value="form.send_as_gift" @update:model-value="(v) => (form.send_as_gift = v === true)" />
                                 <label for="send_as_gift" class="cursor-pointer text-sm leading-snug">
-                                    <span class="flex items-center gap-1.5 font-medium"><Gift class="h-4 w-4 text-red-600" /> Send it as a gift</span>
+                                    <span class="flex items-center gap-1.5 font-bold"><Gift class="h-4 w-4 text-primary" /> Send it as a gift</span>
                                     <span class="block text-muted-foreground">
                                         We'll email the voucher straight to the recipient and send you a receipt. Otherwise the voucher comes to you.
                                     </span>
                                 </label>
                             </div>
 
-                            <div v-if="form.send_as_gift" class="space-y-4">
+                            <div v-if="form.send_as_gift" class="space-y-4 rounded-xl border bg-muted/30 p-4 sm:p-5">
                                 <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                     <div class="space-y-2">
                                         <Label for="recipient_name">Recipient's name <span class="text-destructive">*</span></Label>
@@ -230,26 +249,38 @@ function submit(): void {
                                 </div>
                             </div>
 
-                            <p v-if="paymentError" class="text-sm text-destructive">{{ paymentError }}</p>
+                            <p v-if="paymentError" class="flex items-start gap-1 text-sm text-destructive">
+                                <AlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
+                                {{ paymentError }}
+                            </p>
 
-                            <Button
-                                type="submit"
-                                class="w-full cursor-pointer bg-red-600 text-white shadow-md hover:bg-red-700"
-                                size="lg"
-                                :disabled="form.processing || !form.amount_pence"
-                            >
-                                <Spinner v-if="form.processing" class="mr-2 h-4 w-4 animate-spin" />
-                                <Lock v-else class="mr-2 h-4 w-4" />
-                                Pay {{ selectedLabel }}
-                            </Button>
+                            <div class="space-y-3 border-t pt-6">
+                                <Button
+                                    type="submit"
+                                    class="h-11 w-full cursor-pointer text-base shadow-md"
+                                    size="lg"
+                                    :disabled="form.processing || !form.amount_pence"
+                                >
+                                    <Spinner v-if="form.processing" class="h-4 w-4 animate-spin" />
+                                    <Lock v-else class="h-4 w-4" />
+                                    Pay {{ selectedLabel }}
+                                </Button>
+                                <p class="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
+                                    <Check class="size-3.5 text-primary" />
+                                    Cards, Apple Pay and Google Pay accepted via Stripe
+                                </p>
+                            </div>
                         </form>
                     </CardContent>
                 </Card>
             </div>
 
             <p class="text-center text-sm text-muted-foreground">
-                Learning to drive yourself? <a :href="onboardingUrl" class="font-medium underline">Book lessons</a>
+                Learning to drive yourself?
+                <a :href="bookingUrl" class="font-semibold text-foreground underline underline-offset-4 hover:text-primary">Book lessons</a>
             </p>
-        </div>
+        </main>
+
+        <OnboardingFooter />
     </div>
 </template>

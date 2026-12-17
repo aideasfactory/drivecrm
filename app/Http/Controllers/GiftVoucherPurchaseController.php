@@ -32,7 +32,7 @@ class GiftVoucherPurchaseController extends Controller
                 ->values(),
             'messageMaxLength' => GiftVouchers::messageMaxLength(),
             'cancelled' => $request->boolean('cancelled'),
-            'onboardingUrl' => route('onboarding.start'),
+            'bookingUrl' => route('booking.start'),
         ]);
     }
 

@@ -4,6 +4,8 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { CheckCircle2, Clock, Gift, Mail, SearchX, Smartphone, Sparkles } from 'lucide-vue-next'
 import FestiveVoucher from '@/components/GiftVouchers/FestiveVoucher.vue'
+import PublicHeader from '@/components/Onboarding/PublicHeader.vue'
+import OnboardingFooter from '@/components/Onboarding/OnboardingFooter.vue'
 
 defineProps<{
     appName: string
@@ -19,18 +21,20 @@ defineProps<{
 </script>
 
 <template>
-    <div class="min-h-screen bg-gradient-to-b from-red-50 via-background to-muted dark:from-red-950/30">
+    <div class="onboarding-theme flex min-h-screen flex-col">
         <Head title="Thank you" />
 
-        <div class="mx-auto flex max-w-xl flex-col gap-8 px-4 py-12 sm:px-6 lg:py-16">
+        <PublicHeader />
+
+        <main class="mx-auto flex w-full max-w-xl flex-col gap-8 px-4 py-10 sm:px-6 lg:py-14">
             <header class="flex flex-col items-center gap-4 text-center">
                 <span
-                    class="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-white shadow-sm"
+                    class="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-primary-foreground shadow-sm"
                 >
-                    <Sparkles class="h-3.5 w-3.5 text-amber-200" />
+                    <Sparkles class="size-3.5" />
                     {{ paid ? 'Gift sorted' : 'Nearly there' }}
                 </span>
-                <h1 class="text-4xl font-bold tracking-tight">
+                <h1 class="text-4xl font-black tracking-tight">
                     {{ paid ? 'Thank you!' : found ? 'Confirming your payment' : 'We could not find this purchase' }}
                 </h1>
             </header>
@@ -56,7 +60,7 @@ defineProps<{
             <Card>
                 <CardHeader>
                     <CardTitle class="flex items-center gap-2">
-                        <Gift v-if="paid" class="h-5 w-5 text-red-600" />
+                        <Gift v-if="paid" class="h-5 w-5 text-primary" />
                         <Clock v-else-if="found" class="h-5 w-5 text-muted-foreground" />
                         <SearchX v-else class="h-5 w-5 text-muted-foreground" />
                         {{ paid ? 'What happens next' : found ? 'Stripe is still confirming' : 'Nothing to worry about yet' }}
@@ -65,7 +69,7 @@ defineProps<{
                 <CardContent class="flex flex-col gap-4 text-sm">
                     <template v-if="paid">
                         <div class="flex items-start gap-3">
-                            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600 dark:bg-red-950/50 dark:text-red-300">
+                            <div class="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
                                 <Mail class="h-4 w-4" />
                             </div>
                             <p class="text-muted-foreground">
@@ -75,7 +79,7 @@ defineProps<{
                             </p>
                         </div>
                         <div class="flex items-start gap-3">
-                            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600 dark:bg-red-950/50 dark:text-red-300">
+                            <div class="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
                                 <Smartphone class="h-4 w-4" />
                             </div>
                             <p class="text-muted-foreground">
@@ -100,6 +104,8 @@ defineProps<{
                     </Button>
                 </CardContent>
             </Card>
-        </div>
+        </main>
+
+        <OnboardingFooter />
     </div>
 </template>

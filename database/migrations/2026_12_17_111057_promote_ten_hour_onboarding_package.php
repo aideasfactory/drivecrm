@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -19,7 +20,7 @@ return new class extends Migration
         $this->tenHourPackages()->update(['promoted' => false]);
     }
 
-    private function tenHourPackages(): \Illuminate\Database\Query\Builder
+    private function tenHourPackages(): Builder
     {
         return DB::table('packages')
             ->whereNull('instructor_id')
