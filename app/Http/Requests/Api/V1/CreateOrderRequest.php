@@ -65,6 +65,11 @@ class CreateOrderRequest extends FormRequest
                 }
             },
             function (Validator $validator): void {
+                // Off until the app handles `errors.unscheduled_lessons` (config/lessons.php).
+                if (! config('lessons.unscheduled_lessons_check_in_app')) {
+                    return;
+                }
+
                 UnscheduledLessons::checkBooking(
                     $validator,
                     $this->user(),
