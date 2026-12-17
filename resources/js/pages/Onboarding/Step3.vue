@@ -107,7 +107,11 @@
                         <div class="text-3xl font-black tracking-tight text-green-600 dark:text-green-400">{{ pkg.total_with_fees }}</div>
                       </template>
                       <div v-else class="text-3xl font-black tracking-tight">{{ pkg.total_with_fees }}</div>
-                      <p class="mt-1 text-xs text-muted-foreground">
+                      <p v-if="pkg.allows_weekly_payment" class="mt-3 inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-xs font-bold text-primary">
+                        <CalendarClock class="size-3.5" />
+                        Pay weekly options available
+                      </p>
+                      <p v-if="pkg.allows_weekly_payment" class="mt-1.5 text-xs text-muted-foreground">
                         or <span class="font-semibold text-foreground">{{ pkg.weekly_payment }}</span> per lesson if paid weekly<template v-if="pkg.test_pass_guarantee"> (+ {{ pkg.test_pass_guarantee }} guarantee with the first payment)</template>
                       </p>
                     </div>
@@ -216,7 +220,7 @@ import StepActions from '@/components/Onboarding/StepActions.vue'
 import TopChoiceBadge from '@/components/Onboarding/TopChoiceBadge.vue'
 import { step2 } from '@/routes/onboarding'
 import { store } from '@/routes/onboarding/step3'
-import { ArrowLeft, ArrowRight, Car, GraduationCap, Trophy, Rocket, Check, AlertTriangle, Info, Tag } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, Car, GraduationCap, Trophy, Rocket, Check, AlertTriangle, Info, Tag, CalendarClock } from 'lucide-vue-next'
 
 const props = defineProps({
   uuid: String,
