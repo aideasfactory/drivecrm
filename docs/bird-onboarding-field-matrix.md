@@ -22,6 +22,7 @@ These fields are sent on Request 2 (`attributes.*`) for `/onboarding` enquiries.
 
 | Bird Attribute | Bird Path | Bird Type | Meaning | Onboarding Source | Exact Value Format Sent | First Populated | When Not Known Yet |
 |---|---|---|---|---|---|---|---|
+| **Instructor Availability** | `attributes.instructorAvailability` | Select (single value) | Whether an instructor covers the learner | Yes once `step2.instructor_id` is set (or prefilled); before that, whether any instructor covers the `step1.postcode` sector (`FindInstructorsByPostcodeSectorAction`) | Label `Yes` or `No` (this select takes labels, not option IDs) | Step 1 (`store`) | Omitted with no postcode |
 | **Payment Taken?** | `attributes.paymentTaken` | Select (single value) | Whether payment for the booking has been confirmed | `Order.status` (from `step6.order_id`): `active` or `completed` = Yes; otherwise No | `option-1` (Yes) or `option-2` (No) | Step 1 (`option-2`), updated to `option-1` on payment confirmation | Sent as `option-2` (No) until paid |
 | **Payment type** | `attributes.paymentType` | Select (single value) | Whether the learner chose Weekly or Upfront payment | `Order.payment_mode` (chosen on Step 6) | `option-1` (Weekly) or `option-3` (Upfront). `option-2` (Monthly) is unused | Step 6 (`store`) | Omitted (not cleared) |
 | **Booking Value** | `attributes.bookingValue` | Text | Total order amount in GBP (package + fees + guarantee − discount) | `Order.total_price_pence` (created on Step 6) | Number string with 2 decimal places, no `£` sign, no commas, e.g. `350.00` | Step 6 (`store`) | Omitted (not cleared) |
@@ -53,7 +54,7 @@ For completeness, these core fields are sent on Request 1 for both `/onboarding`
 | Source | `attributes.source` | `tracking.source` | String (e.g. `Google ads`) when present |
 | GCLID | `attributes.gclid` | `tracking.gclid` | String when present |
 
-*(Note: `attributes.instructorAvailability` and `attributes.transmission1` are only populated when `step2.in_area` or `step1.transmission` exist, which are captured by the short `/booking` form and omitted for `/onboarding`.)*
+*(Note: on Request 1, `attributes.instructorAvailability` and `attributes.transmission1` come from `step2.in_area` / `step1.transmission`, which only the short `/booking` form captures. `/onboarding` sends `instructorAvailability` on Request 2 instead (see the matrix above); `transmission1` is not sent for `/onboarding`.)*
 
 ---
 
@@ -77,7 +78,7 @@ For completeness, these core fields are sent on Request 1 for both `/onboarding`
 
 Use a non-production/test email address and verify in Bird after each step:
 
-- [ ] **After Step 1**: Bird contact exists with email, phone, name, postcode, `paymentTaken = No (option-2)`, and `bookingUrl = .../onboarding/{uuid}/step/6`.
+- [ ] **After Step 1**: Bird contact exists with email, phone, name, postcode, `instructorAvailability = Yes` (covered postcode) or `No` (uncovered), `paymentTaken = No (option-2)`, and `bookingUrl = .../onboarding/{uuid}/step/6`.
 - [ ] **After Step 2**: `instructor` shows the selected instructor's full name.
 - [ ] **After Step 3**: Sync job runs without error; existing fields remain intact.
 - [ ] **After Step 4**: `dateOfFirstLesson` shows `YYYY-MM-DD`; if instructor was changed on Step 4, `instructor` updates to match.

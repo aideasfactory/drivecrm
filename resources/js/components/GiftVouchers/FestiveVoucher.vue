@@ -8,7 +8,11 @@ import { Gift, Snowflake } from 'lucide-vue-next'
  * The seasonal colours live only here, so they are easy to change after
  * Christmas.
  */
-withDefaults(defineProps<{ compact?: boolean }>(), { compact: false })
+/**
+ * compact: smaller ribbon and padding (sidebar promo).
+ * slim: one short strip (mobile promo), vertical ribbon only, bow centred.
+ */
+withDefaults(defineProps<{ compact?: boolean; slim?: boolean }>(), { compact: false, slim: false })
 </script>
 
 <template>
@@ -27,18 +31,18 @@ withDefaults(defineProps<{ compact?: boolean }>(), { compact: false })
 
         <!-- Gold ribbon wrapped round the corner, with a bow -->
         <div aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10">
-            <div class="absolute inset-y-0 w-3 bg-gradient-to-b from-amber-200 via-amber-300 to-amber-400 shadow-sm" :class="compact ? 'right-8' : 'right-12'" />
-            <div class="absolute inset-x-0 h-3 bg-gradient-to-r from-amber-200 via-amber-300 to-amber-400 shadow-sm" :class="compact ? 'top-8' : 'top-12'" />
+            <div class="absolute inset-y-0 w-3 bg-gradient-to-b from-amber-200 via-amber-300 to-amber-400 shadow-sm" :class="compact || slim ? 'right-8' : 'right-12'" />
+            <div v-if="!slim" class="absolute inset-x-0 h-3 bg-gradient-to-r from-amber-200 via-amber-300 to-amber-400 shadow-sm" :class="compact ? 'top-8' : 'top-12'" />
         </div>
         <div
             aria-hidden="true"
             class="pointer-events-none absolute flex h-10 w-10 items-center justify-center rounded-full bg-amber-300 text-red-700 shadow-md ring-4 ring-amber-200/60"
-            :class="compact ? 'right-[1.125rem] top-[1.125rem]' : 'right-[2.125rem] top-[2.125rem]'"
+            :class="slim ? 'right-[1.125rem] top-1/2 -translate-y-1/2' : compact ? 'right-[1.125rem] top-[1.125rem]' : 'right-[2.125rem] top-[2.125rem]'"
         >
             <Gift class="h-5 w-5" />
         </div>
 
-        <div :class="compact ? 'p-5 pr-16 pt-14' : 'p-6 pr-20 pt-20'">
+        <div :class="slim ? 'px-4 py-3 pr-16' : compact ? 'p-5 pr-16 pt-14' : 'p-6 pr-20 pt-20'">
             <slot />
         </div>
     </div>

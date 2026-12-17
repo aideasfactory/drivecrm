@@ -432,6 +432,7 @@ Lesson packages (both platform defaults and instructor bespoke packages).
 | `name` | varchar(255) | NOT NULL | Package name |
 | `total_price_pence` | integer | NOT NULL | Total package price in pence |
 | `lessons_count` | integer | NOT NULL | Number of lessons included |
+| `promoted` | boolean | DEFAULT false | Onboarding step 3: shown first with a "Top Choice" ribbon. Set on the Drive 10 hour package by data migration `2026_12_17_111057`; no CRM UI to change it |
 | `lesson_price_pence` | integer | NOT NULL | Price per lesson in pence (auto-calculated) |
 | `stripe_product_id` | varchar(255) | NULLABLE | Stripe product ID |
 | `stripe_price_id` | varchar(255) | NULLABLE | Stripe price ID |

@@ -73,7 +73,7 @@
                     >
                       <div class="bg-gradient-to-r from-amber-500 to-orange-600 text-white text-xs font-bold px-3 py-1 rounded-bl-lg rounded-tr-xl flex items-center gap-1 shadow-md">
                         <Flame class="h-3 w-3" />
-                        Popular
+                        Top Choice
                       </div>
                     </div>
 

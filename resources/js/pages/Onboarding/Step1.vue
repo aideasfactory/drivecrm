@@ -13,7 +13,7 @@
         <!-- Main Form -->
         <div class="lg:col-span-2 order-1 lg:order-2 flex flex-col gap-6">
           <!-- Gift voucher promo above the form on mobile, where the sidebar sits below -->
-          <GiftVoucherPromoCard class="lg:hidden" />
+          <GiftVoucherPromoCard slim class="lg:hidden" />
 
           <Card>
             <CardHeader>

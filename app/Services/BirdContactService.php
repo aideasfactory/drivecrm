@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\FindInstructorsByPostcodeSectorAction;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMode;
 use App\Models\Enquiry;
@@ -27,6 +28,10 @@ use Throwable;
 class BirdContactService extends BaseService
 {
     private const BASE_URL = 'https://api.bird.com';
+
+    public function __construct(
+        private FindInstructorsByPostcodeSectorAction $findInstructorsByPostcodeSector,
+    ) {}
 
     /**
      * Upsert a Bird contact from the data captured during a booking enquiry.
@@ -160,6 +165,7 @@ class BirdContactService extends BaseService
         $isPaid = $order !== null && in_array($order->status, [OrderStatus::ACTIVE, OrderStatus::COMPLETED], true);
 
         return array_filter([
+            $this->attribute('instructor_availability') => $this->onboardingInstructorAvailability($enquiry, $instructor),
             $this->attribute('payment_taken') => $this->option('payment_taken', $isPaid ? 'yes' : 'no'),
             $this->attribute('payment_type') => match ($order?->payment_mode) {
                 PaymentMode::WEEKLY => $this->option('payment_type', 'weekly'),
@@ -172,6 +178,28 @@ class BirdContactService extends BaseService
             $this->attribute('date_of_first_lesson') => $this->stringOrNull($step4['date'] ?? null),
             $this->attribute('booking_url') => $this->bookingUrl($enquiry),
         ], fn ($value) => $value !== null);
+    }
+
+    /**
+     * "Instructor Availability" for an /onboarding enquiry: Yes once an
+     * instructor is chosen (or prefilled), otherwise whether any instructor
+     * covers the step 1 postcode. Null (left alone in Bird) with no postcode.
+     */
+    private function onboardingInstructorAvailability(Enquiry $enquiry, ?Instructor $instructor): ?string
+    {
+        if ($instructor !== null) {
+            return $this->option('instructor_availability', 'yes');
+        }
+
+        $postcode = $this->stringOrNull(($enquiry->getStepData(1) ?? [])['postcode'] ?? null);
+
+        if ($postcode === null) {
+            return null;
+        }
+
+        $covered = ($this->findInstructorsByPostcodeSector)($postcode)->isNotEmpty();
+
+        return $this->option('instructor_availability', $covered ? 'yes' : 'no');
     }
 
     /**

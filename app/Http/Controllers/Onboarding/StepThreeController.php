@@ -60,7 +60,8 @@ class StepThreeController extends Controller
 
         // Only Drive packages (no instructor_id) are offered during onboarding —
         // instructor-owned packages must never appear here, even when an
-        // instructor was selected in step 2. Intro offers first, then by size.
+        // instructor was selected in step 2. A promoted package ("Top Choice")
+        // comes first, then smallest first (1 lesson, then 5, 10...).
         $packageQuery = Package::query()
             ->whereNull('instructor_id')
             ->where('active', true);
@@ -71,8 +72,7 @@ class StepThreeController extends Controller
 
         $packages = $packageQuery
             ->get()
-            ->sortByDesc('is_intro_offer')
-            ->sortBy('hours_total')
+            ->sortBy([['promoted', 'desc'], ['lessons_count', 'asc']])
             ->values()
             ->map(function ($package) use ($uplift, $discount) {
                 $this->priceUpliftService->applyUpliftToPackage($package, $uplift);
