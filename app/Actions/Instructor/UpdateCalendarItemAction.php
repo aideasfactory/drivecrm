@@ -6,6 +6,7 @@ namespace App\Actions\Instructor;
 
 use App\Actions\Student\Checklist\SyncPracticalTestDateToChecklistAction;
 use App\Enums\CalendarItemType;
+use App\Enums\LessonStatus;
 use App\Enums\PaymentMode;
 use App\Enums\PaymentStatus;
 use App\Models\Calendar;
@@ -199,12 +200,14 @@ class UpdateCalendarItemAction
             }
         }
 
-        $calendarItem->lessons()->update([
-            'date' => $date,
-            'start_time' => $lessonStartTime,
-            'end_time' => $lessonEndTime,
-            ...($isMoved ? ['provisional_at' => null] : []),
-        ]);
+        $calendarItem->lessons()
+            ->where('status', '!=', LessonStatus::COMPLETED)
+            ->update([
+                'date' => $date,
+                'start_time' => $lessonStartTime,
+                'end_time' => $lessonEndTime,
+                ...($isMoved ? ['provisional_at' => null] : []),
+            ]);
 
         if ($isMoved) {
             $this->syncWeeklyPaymentDueDates($calendarItem, $date, $lessonStartTime);

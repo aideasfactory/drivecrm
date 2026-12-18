@@ -1141,8 +1141,8 @@ async function handleEventMove(eventId: number, newDate: string, newStartTime: s
     const item = itemsMap.value.get(eventId)
     if (!item) return
 
-    // Don't allow dragging travel items
-    if (item.item_type === 'travel') return
+    // Don't allow dragging travel items or completed lessons/tests
+    if (item.item_type === 'travel' || item.status === 'completed') return
 
     // Optimistically update
     const oldItem = { ...item }

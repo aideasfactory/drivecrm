@@ -214,8 +214,8 @@ function handleClick(e: MouseEvent) {
 }
 
 function handlePointerDown(e: PointerEvent) {
-    // Prevent dragging travel-time blocks
-    if (isTravel.value) return
+    // Prevent dragging travel-time blocks and completed lessons/tests
+    if (isTravel.value || props.event.status === 'completed') return
     e.stopPropagation()
     emit('dragstart', props.event, e)
 }
