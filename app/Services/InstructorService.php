@@ -493,8 +493,8 @@ class InstructorService extends BaseService
         // while the linked lesson stores the actual appointment window.
         if ($calendarItem->isPracticalTest() && $affectedLessons->isNotEmpty()) {
             $firstLesson = $affectedLessons->first();
-            $oldStartTime = $firstLesson->start_time ?? $oldStartTime;
-            $oldEndTime = $firstLesson->end_time ?? $oldEndTime;
+            $oldStartTime = $firstLesson->start_time?->format('H:i') ?? $oldStartTime;
+            $oldEndTime = $firstLesson->end_time?->format('H:i') ?? $oldEndTime;
         }
 
         $item = ($this->updateCalendarItem)($instructor, $calendarItem, $date, $startTime, $endTime, $isAvailable, $notes, $unavailabilityReason, $travelTimeMinutes);
