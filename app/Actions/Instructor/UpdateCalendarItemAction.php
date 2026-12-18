@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions\Instructor;
 
+use App\Actions\Student\Checklist\SyncPracticalTestDateToChecklistAction;
 use App\Enums\CalendarItemType;
 use App\Enums\PaymentMode;
 use App\Enums\PaymentStatus;
@@ -16,6 +17,10 @@ use Carbon\Carbon;
 
 class UpdateCalendarItemAction
 {
+    public function __construct(
+        protected SyncPracticalTestDateToChecklistAction $syncPracticalTestDateToChecklist,
+    ) {}
+
     /**
      * Update a calendar item (time slot) - handles moves and status changes.
      *
@@ -45,6 +50,12 @@ class UpdateCalendarItemAction
         $newDate = Carbon::parse($date)->format('Y-m-d');
         $isMoved = ! $calendarItem->isAt($newDate, $startTime, $endTime);
         $isDateChanged = $oldCalendar->date->format('Y-m-d') !== $newDate;
+
+        // Practical test slots are never available for normal bookings and do not carry travel blocks
+        if ($calendarItem->isPracticalTest()) {
+            $isAvailable = false;
+            $travelTimeMinutes = null;
+        }
 
         // Check if date changed - need to move to different calendar
         if ($isDateChanged) {
@@ -92,6 +103,14 @@ class UpdateCalendarItemAction
 
         // Handle travel-time block changes
         $this->syncTravelBlock($calendarItem, $travelTimeMinutes);
+
+        // Keep the student's practical-test checklist date in sync when a test slot moves to a new day
+        if ($calendarItem->isPracticalTest() && $isDateChanged && $calendarItem->student_id !== null) {
+            $student = $calendarItem->student;
+            if ($student) {
+                ($this->syncPracticalTestDateToChecklist)($student, $newDate);
+            }
+        }
 
         if ($isDateChanged) {
             $this->deleteOldCalendarIfEmpty($oldCalendar);
