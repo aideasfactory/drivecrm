@@ -179,18 +179,35 @@ class UpdateCalendarItemAction
     /**
      * Update linked lessons' date and times to match the moved calendar item.
      * Moving a provisional (clashing) lesson resolves it, so the flag is cleared.
+     *
+     * For practical tests, the diary block includes 60 minutes of prep before
+     * and 30 minutes of buffer after the appointment, while the linked Lesson
+     * stores the actual appointment window (see OrderService::bookPracticalTest).
      */
     private function syncLessonDates(CalendarItem $calendarItem, string $date, string $startTime, string $endTime, bool $isMoved): void
     {
+        $lessonStartTime = $startTime;
+        $lessonEndTime = $endTime;
+
+        if ($calendarItem->isPracticalTest()) {
+            $appointmentStart = Carbon::parse($startTime)->addMinutes(60);
+            $appointmentEnd = Carbon::parse($endTime)->subMinutes(30);
+
+            if ($appointmentStart->lt($appointmentEnd)) {
+                $lessonStartTime = $appointmentStart->format('H:i');
+                $lessonEndTime = $appointmentEnd->format('H:i');
+            }
+        }
+
         $calendarItem->lessons()->update([
             'date' => $date,
-            'start_time' => $startTime,
-            'end_time' => $endTime,
+            'start_time' => $lessonStartTime,
+            'end_time' => $lessonEndTime,
             ...($isMoved ? ['provisional_at' => null] : []),
         ]);
 
         if ($isMoved) {
-            $this->syncWeeklyPaymentDueDates($calendarItem, $date, $startTime);
+            $this->syncWeeklyPaymentDueDates($calendarItem, $date, $lessonStartTime);
         }
     }
 
