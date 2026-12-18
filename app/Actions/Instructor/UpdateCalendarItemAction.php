@@ -191,10 +191,28 @@ class UpdateCalendarItemAction
         $lessonEndTime = $endTime;
 
         if ($calendarItem->isPracticalTest()) {
-            $appointmentStart = Carbon::parse($startTime)->addMinutes(60);
-            $appointmentEnd = Carbon::parse($endTime)->subMinutes(30);
+            $blockStart = Carbon::parse($startTime);
+            $blockEnd = Carbon::parse($endTime);
+            $appointmentStart = $blockStart->copy()->addMinutes(60);
 
-            if ($appointmentStart->lt($appointmentEnd)) {
+            if ($appointmentStart->lt($blockEnd)) {
+                $existingLesson = $calendarItem->lessons()
+                    ->where('status', '!=', LessonStatus::COMPLETED)
+                    ->first();
+
+                $durationMinutes = ($existingLesson?->start_time && $existingLesson?->end_time)
+                    ? (int) $existingLesson->start_time->diffInMinutes($existingLesson->end_time)
+                    : 60;
+
+                if ($durationMinutes <= 0) {
+                    $durationMinutes = 60;
+                }
+
+                $appointmentEnd = $appointmentStart->copy()->addMinutes($durationMinutes);
+                if ($appointmentEnd->gt($blockEnd)) {
+                    $appointmentEnd = $blockEnd;
+                }
+
                 $lessonStartTime = $appointmentStart->format('H:i');
                 $lessonEndTime = $appointmentEnd->format('H:i');
             }
