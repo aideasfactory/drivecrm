@@ -107,7 +107,7 @@ class UpdateCalendarItemAction
         // Keep the student's practical-test checklist date in sync when a test slot moves to a new day
         if ($calendarItem->isPracticalTest() && $isDateChanged && $calendarItem->student_id !== null) {
             $student = $calendarItem->student;
-            if ($student) {
+            if ($student && $student->instructor_id === $instructor->id) {
                 ($this->syncPracticalTestDateToChecklist)($student, $newDate);
             }
         }
