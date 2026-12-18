@@ -214,8 +214,8 @@ function handleClick(e: MouseEvent) {
 }
 
 function handlePointerDown(e: PointerEvent) {
-    // Prevent dragging travel-time and practical test blocks
-    if (isTravel.value || isPracticalTest.value) return
+    // Prevent dragging travel-time blocks and completed lessons/tests
+    if (isTravel.value || props.event.status === 'completed') return
     e.stopPropagation()
     emit('dragstart', props.event, e)
 }
@@ -229,7 +229,7 @@ function handlePointerDown(e: PointerEvent) {
             colorClasses,
             isTravel ? 'border-dashed opacity-80' : '',
             isTravel ? (isOwner ? 'cursor-pointer' : 'cursor-default') : '',
-            isPracticalTest ? 'cursor-pointer border-solid' : '',
+            isPracticalTest ? 'cursor-pointer border-solid hover:shadow-md' : '',
             !isTravel && !isPracticalTest ? 'cursor-pointer hover:shadow-md' : '',
         ]"
         :style="{

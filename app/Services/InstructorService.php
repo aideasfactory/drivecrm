@@ -489,6 +489,14 @@ class InstructorService extends BaseService
             ? $calendarItem->lessons()->with(['order.student.user'])->get()
             : collect();
 
+        // Practical test calendar items store the padded diary block (prep + test + buffer),
+        // while the linked lesson stores the actual appointment window.
+        if ($calendarItem->isPracticalTest() && $affectedLessons->isNotEmpty()) {
+            $firstLesson = $affectedLessons->first();
+            $oldStartTime = $firstLesson->start_time?->format('H:i') ?? $oldStartTime;
+            $oldEndTime = $firstLesson->end_time?->format('H:i') ?? $oldEndTime;
+        }
+
         $item = ($this->updateCalendarItem)($instructor, $calendarItem, $date, $startTime, $endTime, $isAvailable, $notes, $unavailabilityReason, $travelTimeMinutes);
 
         $calendarService = app(InstructorCalendarService::class);
