@@ -468,9 +468,11 @@ watch(() => props.weekDays, () => {
             v-if="dragging?.isDragging"
             class="pointer-events-none absolute z-50 rounded-md border-2 border-dashed px-2 py-1 text-xs opacity-80"
             :class="
-                dragging.event.isAvailable
-                    ? 'border-green-500 bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-300'
-                    : 'border-red-500 bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-300'
+                dragging.event.itemType === 'practical_test'
+                    ? 'border-teal-500 bg-teal-100 text-teal-800 dark:bg-teal-900/50 dark:text-teal-300'
+                    : dragging.event.isAvailable
+                        ? 'border-green-500 bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-300'
+                        : 'border-red-500 bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-300'
             "
             :style="{
                 top: `${dragging.ghostTop + ROW_HEIGHT + 33}px`,

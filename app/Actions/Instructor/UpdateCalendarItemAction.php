@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Actions\Instructor;
 
+use App\Actions\Student\Checklist\SyncPracticalTestDateToChecklistAction;
 use App\Enums\CalendarItemType;
+use App\Enums\LessonStatus;
 use App\Enums\PaymentMode;
 use App\Enums\PaymentStatus;
 use App\Models\Calendar;
@@ -16,6 +18,10 @@ use Carbon\Carbon;
 
 class UpdateCalendarItemAction
 {
+    public function __construct(
+        protected SyncPracticalTestDateToChecklistAction $syncPracticalTestDateToChecklist,
+    ) {}
+
     /**
      * Update a calendar item (time slot) - handles moves and status changes.
      *
@@ -45,6 +51,12 @@ class UpdateCalendarItemAction
         $newDate = Carbon::parse($date)->format('Y-m-d');
         $isMoved = ! $calendarItem->isAt($newDate, $startTime, $endTime);
         $isDateChanged = $oldCalendar->date->format('Y-m-d') !== $newDate;
+
+        // Practical test slots are never available for normal bookings and do not carry travel blocks
+        if ($calendarItem->isPracticalTest()) {
+            $isAvailable = false;
+            $travelTimeMinutes = null;
+        }
 
         // Check if date changed - need to move to different calendar
         if ($isDateChanged) {
@@ -92,6 +104,14 @@ class UpdateCalendarItemAction
 
         // Handle travel-time block changes
         $this->syncTravelBlock($calendarItem, $travelTimeMinutes);
+
+        // Keep the student's practical-test checklist date in sync when a test slot moves to a new day
+        if ($calendarItem->isPracticalTest() && $isDateChanged && $calendarItem->student_id !== null) {
+            $student = $calendarItem->student;
+            if ($student && $student->instructor_id === $instructor->id) {
+                ($this->syncPracticalTestDateToChecklist)($student, $newDate);
+            }
+        }
 
         if ($isDateChanged) {
             $this->deleteOldCalendarIfEmpty($oldCalendar);
@@ -160,18 +180,55 @@ class UpdateCalendarItemAction
     /**
      * Update linked lessons' date and times to match the moved calendar item.
      * Moving a provisional (clashing) lesson resolves it, so the flag is cleared.
+     *
+     * For practical tests, the diary block includes 60 minutes of prep before
+     * and 30 minutes of buffer after the appointment, while the linked Lesson
+     * stores the actual appointment window (see OrderService::bookPracticalTest).
      */
     private function syncLessonDates(CalendarItem $calendarItem, string $date, string $startTime, string $endTime, bool $isMoved): void
     {
-        $calendarItem->lessons()->update([
-            'date' => $date,
-            'start_time' => $startTime,
-            'end_time' => $endTime,
-            ...($isMoved ? ['provisional_at' => null] : []),
-        ]);
+        $lessonStartTime = $startTime;
+        $lessonEndTime = $endTime;
+
+        if ($calendarItem->isPracticalTest()) {
+            $blockStart = Carbon::parse($startTime);
+            $blockEnd = Carbon::parse($endTime);
+            $appointmentStart = $blockStart->copy()->addMinutes(60);
+
+            if ($appointmentStart->lt($blockEnd)) {
+                $existingLesson = $calendarItem->lessons()
+                    ->where('status', '!=', LessonStatus::COMPLETED)
+                    ->first();
+
+                $durationMinutes = ($existingLesson?->start_time && $existingLesson?->end_time)
+                    ? (int) $existingLesson->start_time->diffInMinutes($existingLesson->end_time)
+                    : 60;
+
+                if ($durationMinutes <= 0) {
+                    $durationMinutes = 60;
+                }
+
+                $appointmentEnd = $appointmentStart->copy()->addMinutes($durationMinutes);
+                if ($appointmentEnd->gt($blockEnd)) {
+                    $appointmentEnd = $blockEnd;
+                }
+
+                $lessonStartTime = $appointmentStart->format('H:i');
+                $lessonEndTime = $appointmentEnd->format('H:i');
+            }
+        }
+
+        $calendarItem->lessons()
+            ->where('status', '!=', LessonStatus::COMPLETED)
+            ->update([
+                'date' => $date,
+                'start_time' => $lessonStartTime,
+                'end_time' => $lessonEndTime,
+                ...($isMoved ? ['provisional_at' => null] : []),
+            ]);
 
         if ($isMoved) {
-            $this->syncWeeklyPaymentDueDates($calendarItem, $date, $startTime);
+            $this->syncWeeklyPaymentDueDates($calendarItem, $date, $lessonStartTime);
         }
     }
 

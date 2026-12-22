@@ -315,6 +315,17 @@ const editItemIsPracticalTest = computed(() => {
     return editForm.value.item_type === 'practical_test'
 })
 
+/** Start time options for the edit form, including the item's current start time if off the 15-min grid. */
+const editStartTimeOptions = computed(() => {
+    const current = editForm.value.start_time
+    if (!current || startTimeOptions.value.some((opt) => opt.value === current)) {
+        return startTimeOptions.value
+    }
+
+    return [...startTimeOptions.value, { value: current, label: current }]
+        .sort((a, b) => a.value.localeCompare(b.value))
+})
+
 /** Whether the item being edited is a completed lesson */
 const editItemIsCompleted = computed(() => {
     const item = itemsMap.value.get(editForm.value.id)
@@ -1049,23 +1060,27 @@ async function handleEditSubmit() {
 
     formLoading.value = true
     try {
-        const travelMinutes = editForm.value.is_available ? (editForm.value.travel_time_minutes || 0) : 0
+        const isPracticalTest = editItemIsPracticalTest.value
+        const isAvailable = isPracticalTest ? false : editForm.value.is_available
+        const travelMinutes = isAvailable ? (editForm.value.travel_time_minutes || 0) : 0
 
-        const response = await axios.put(
+        await axios.put(
             `/instructors/${props.instructorId}/calendar/items/${editForm.value.id}`,
             {
                 date: editForm.value.date,
                 start_time: editForm.value.start_time,
                 end_time: editForm.value.end_time,
-                is_available: editForm.value.is_available,
+                is_available: isAvailable,
                 notes: editForm.value.notes || null,
-                unavailability_reason: editForm.value.is_available ? null : editForm.value.unavailability_reason,
+                unavailability_reason: isPracticalTest
+                    ? (editForm.value.unavailability_reason || 'Practical Test')
+                    : (isAvailable ? null : editForm.value.unavailability_reason),
                 travel_time_minutes: travelMinutes,
             },
         )
 
         // Reload full calendar to pick up any travel item changes
-        toast({ title: 'Time slot updated successfully!' })
+        toast({ title: isPracticalTest ? 'Practical test updated successfully!' : 'Time slot updated successfully!' })
         await loadCalendarRange(rangeStartFormatted.value, rangeEndFormatted.value)
 
         isEditSheetOpen.value = false
@@ -1126,8 +1141,8 @@ async function handleEventMove(eventId: number, newDate: string, newStartTime: s
     const item = itemsMap.value.get(eventId)
     if (!item) return
 
-    // Don't allow dragging travel or practical test items
-    if (item.item_type === 'travel' || item.item_type === 'practical_test') return
+    // Don't allow dragging travel items or completed lessons/tests
+    if (item.item_type === 'travel' || item.status === 'completed') return
 
     // Optimistically update
     const oldItem = { ...item }
@@ -1945,10 +1960,10 @@ onMounted(() => {
                 <SheetHeader>
                     <SheetTitle class="flex items-center gap-2">
                         <Car v-if="editItemIsTravel" class="h-5 w-5" />
-                        <ClipboardCheck v-else-if="editItemIsPracticalTest" class="h-5 w-5 text-teal-600" />
                         <Flag v-else-if="editItemIsCompleted" class="h-5 w-5 text-green-600" />
+                        <ClipboardCheck v-else-if="editItemIsPracticalTest" class="h-5 w-5 text-teal-600" />
                         <Clock v-else class="h-5 w-5" />
-                        {{ editItemIsTravel ? 'Travel Time' : editItemIsPracticalTest ? 'Practical Test' : editItemIsCompleted ? 'Completed Lesson' : 'Edit Time Slot' }}
+                        {{ editItemIsTravel ? 'Travel Time' : editItemIsCompleted ? 'Completed Lesson' : editItemIsPracticalTest ? 'Edit Practical Test' : 'Edit Time Slot' }}
                         <span v-if="editItemIsRecurring" class="ml-auto flex items-center gap-1 text-xs font-normal text-muted-foreground">
                             <Repeat class="h-3.5 w-3.5" />
                             Recurring
@@ -2027,47 +2042,6 @@ onMounted(() => {
                     >
                         Close
                     </Button>
-                </div>
-
-                <!-- Practical test item view (read-only info with delete) -->
-                <div v-else-if="editItemIsPracticalTest" class="mt-6 space-y-4 px-6 py-4">
-                    <div class="rounded-md border border-teal-200 bg-teal-50 p-4 dark:border-teal-800 dark:bg-teal-900/20">
-                        <p class="text-sm font-medium text-teal-800 dark:text-teal-300">
-                            This is a practical test slot (1hr prep + 1hr test + 30min buffer).
-                        </p>
-                        <p class="mt-1 text-xs text-teal-600 dark:text-teal-400">
-                            Practical test slots are unavailable for normal bookings.
-                        </p>
-                    </div>
-                    <div class="space-y-2">
-                        <p v-if="editForm.notes" class="text-sm">
-                            <strong class="flex items-center gap-1.5"><User class="h-4 w-4" /> Student:</strong>
-                            <span class="ml-1">{{ editForm.notes }}</span>
-                        </p>
-                        <p class="text-sm text-muted-foreground">
-                            <strong>Date:</strong> {{ editForm.date }}
-                        </p>
-                        <p class="text-sm text-muted-foreground">
-                            <strong>Full Block:</strong> {{ editForm.start_time }} - {{ editForm.end_time }}
-                        </p>
-                    </div>
-                    <div class="flex gap-2">
-                        <Button
-                            variant="outline"
-                            class="flex-1"
-                            @click="isEditSheetOpen = false"
-                        >
-                            Close
-                        </Button>
-                        <Button
-                            variant="destructive"
-                            class="min-w-[100px]"
-                            @click="openDeleteDialog"
-                        >
-                            <Trash2 class="mr-2 h-4 w-4" />
-                            Delete
-                        </Button>
-                    </div>
                 </div>
 
                 <!-- Completed lesson view (read-only details + mileage) -->
@@ -2192,8 +2166,17 @@ onMounted(() => {
                     </Button>
                 </div>
 
-                <!-- Regular slot edit form -->
+                <!-- Regular & practical test slot edit form -->
                 <form v-else @submit.prevent="handleEditSubmit" class="mt-6 flex-1 space-y-6 overflow-y-auto px-6 py-4">
+                    <div v-if="editItemIsPracticalTest" class="rounded-md border border-teal-200 bg-teal-50 p-4 dark:border-teal-800 dark:bg-teal-900/20">
+                        <p class="text-sm font-medium text-teal-800 dark:text-teal-300">
+                            This is a practical test slot (1hr prep + 1hr test + 30min buffer).
+                        </p>
+                        <p class="mt-1 text-xs text-teal-600 dark:text-teal-400">
+                            Practical test slots are unavailable for normal bookings.
+                        </p>
+                    </div>
+
                     <Alert v-if="editItemIsProvisional" variant="destructive">
                         <AlertTriangle class="h-4 w-4" />
                         <AlertTitle>
@@ -2232,7 +2215,7 @@ onMounted(() => {
                         >
                             <option value="" disabled>Select start time</option>
                             <option
-                                v-for="opt in startTimeOptions"
+                                v-for="opt in editStartTimeOptions"
                                 :key="opt.value"
                                 :value="opt.value"
                             >
@@ -2248,8 +2231,8 @@ onMounted(() => {
                         </div>
                     </div>
 
-                    <!-- Travel Time (only shown when available; hidden for booked + paid lessons) -->
-                    <div v-if="editForm.is_available && !editItemIsRescheduleOnly" class="space-y-2">
+                    <!-- Travel Time (only shown when available; hidden for booked + paid lessons and practical tests) -->
+                    <div v-if="editForm.is_available && !editItemIsRescheduleOnly && !editItemIsPracticalTest" class="space-y-2">
                         <Label for="edit-travel">
                             <span class="flex items-center gap-1.5">
                                 <Car class="h-4 w-4" />
@@ -2274,8 +2257,8 @@ onMounted(() => {
                         </p>
                     </div>
 
-                    <!-- Status Toggle (hidden for booked + paid lessons — reschedule only) -->
-                    <div v-if="!editItemIsRescheduleOnly" class="space-y-2">
+                    <!-- Status Toggle (hidden for booked + paid lessons and practical tests) -->
+                    <div v-if="!editItemIsRescheduleOnly && !editItemIsPracticalTest" class="space-y-2">
                         <Label>Status</Label>
                         <div class="flex gap-2">
                             <Button
@@ -2314,8 +2297,8 @@ onMounted(() => {
                         </p>
                     </div>
 
-                    <!-- Unavailability Reason Field (shown only when unavailable; hidden for booked + paid lessons) -->
-                    <div v-if="!editForm.is_available && !editItemIsRescheduleOnly" class="space-y-2">
+                    <!-- Unavailability Reason Field (shown only when unavailable; hidden for booked + paid lessons and practical tests) -->
+                    <div v-if="!editForm.is_available && !editItemIsRescheduleOnly && !editItemIsPracticalTest" class="space-y-2">
                         <Label for="edit-unavailability-reason">Unavailability Reason</Label>
                         <textarea
                             id="edit-unavailability-reason"
@@ -2369,7 +2352,7 @@ onMounted(() => {
             >
                 <DialogHeader>
                     <DialogTitle>
-                        {{ isBanking ? 'Rebook Later (Keep in Package)' : editItemIsBooking ? 'Cancel Lesson' : 'Remove Time Slot' }}
+                        {{ isBanking ? 'Rebook Later (Keep in Package)' : editItemIsBooking ? 'Cancel Lesson' : editItemIsPracticalTest ? 'Remove Practical Test' : 'Remove Time Slot' }}
                     </DialogTitle>
                     <DialogDescription>
                         <template v-if="editItemIsBooking">
@@ -2379,7 +2362,7 @@ onMounted(() => {
                             {{ bookedSlotWhen }}<template v-if="editItemPackageName"> · {{ editItemPackageName }}</template>
                         </template>
                         <template v-else>
-                            Are you sure you want to remove this time slot? This action cannot be undone.
+                            Are you sure you want to remove this {{ editItemIsPracticalTest ? 'practical test slot' : 'time slot' }}? This action cannot be undone.
                         </template>
                     </DialogDescription>
                 </DialogHeader>
@@ -2392,12 +2375,12 @@ onMounted(() => {
                         <strong>Time:</strong> {{ editForm.start_time }} - {{ editForm.end_time }}
                     </p>
                     <p class="text-sm text-muted-foreground">
-                        <strong>Status:</strong> {{ editForm.is_available ? 'Available' : 'Unavailable' }}
+                        <strong>Status:</strong> {{ editItemIsPracticalTest ? 'Practical Test' : (editForm.is_available ? 'Available' : 'Unavailable') }}
                     </p>
                     <p v-if="editForm.notes" class="text-sm text-muted-foreground">
                         <strong>Notes:</strong> {{ editForm.notes }}
                     </p>
-                    <p v-if="!editForm.is_available && editForm.unavailability_reason" class="text-sm text-muted-foreground">
+                    <p v-if="!editForm.is_available && !editItemIsPracticalTest && editForm.unavailability_reason" class="text-sm text-muted-foreground">
                         <strong>Reason:</strong> {{ editForm.unavailability_reason }}
                     </p>
                 </div>
