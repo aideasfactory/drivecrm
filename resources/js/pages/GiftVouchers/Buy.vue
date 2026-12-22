@@ -271,6 +271,16 @@ function submit(): void {
                                 </p>
                             </div>
                         </form>
+
+                        <p class="mt-4 text-center text-xs leading-relaxed text-muted-foreground">
+                            Gift vouchers are for monetary value, and fees still apply. View our
+                            <a
+                                href="https://just-drive.co.uk/learner-terms-and-conditions/"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="font-semibold text-foreground underline underline-offset-4 hover:text-primary"
+                            >Learner Terms and Conditions</a>.
+                        </p>
                     </CardContent>
                 </Card>
             </div>
